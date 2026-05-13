@@ -1,0 +1,45 @@
+# ── Python ───────────────────────────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.venv/
+venv/
+env/
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+.mypy_cache/
+
+# ── Données locales (non versionnées) ────────────────────────────────────────
+# Base SQLite et cache diskcache générés au premier lancement
+backend/data/invest.db
+backend/data/cache/
+# Conserver la liste PEA (données utiles à versionner)
+!backend/data/pea_eligible.json
+
+# ── Variables d'environnement ─────────────────────────────────────────────────
+.env
+.env.local
+backend/.env
+frontend/.env.local
+# Garder l'exemple
+!backend/.env.example
+
+# ── Frontend ──────────────────────────────────────────────────────────────────
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+
+# ── Scripts temporaires ───────────────────────────────────────────────────────
+scripts/replace_filter.py
+
+# ── IDE / OS ──────────────────────────────────────────────────────────────────
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+desktop.ini

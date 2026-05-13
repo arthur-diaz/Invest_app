@@ -1,0 +1,41 @@
+{
+  "last_updated": "2025-01-01",
+  "source": "Manuel + règles AMF + heuristique",
+  "stocks": [
+    "MC.PA","TTE.PA","SAN.PA","OR.PA","AI.PA","EL.PA","DG.PA","AIR.PA",
+    "BNP.PA","SU.PA","RMS.PA","KER.PA","ACA.PA","ORA.PA","BN.PA","VIE.PA",
+    "SGO.PA","RI.PA","SAF.PA","CAP.PA","HO.PA","GLE.PA","PUB.PA","EN.PA",
+    "STLA.PA","RNO.PA","ML.PA","STM.PA","LR.PA","DSY.PA","WLN.PA","ERF.PA",
+    "AC.PA","ENGI.PA","URW.PA","CS.PA","VIV.PA","SW.PA","SWT.PA","NXI.PA",
+    "BVI.PA","LI.PA","EXENS.PA","RUI.PA","ALSEM.PA","ABCA.PA","LHN.PA",
+    "SAP.DE","SIE.DE","ALV.DE","DTE.DE","MBG.DE","BMW.DE","BAS.DE","BAYN.DE",
+    "VOW3.DE","ADS.DE","DBK.DE","MRK.DE","MUV2.DE","RWE.DE","EOAN.DE",
+    "DPW.DE","FRE.DE","HEN3.DE","ZAL.DE","BEI.DE","SHL.DE","CON.DE","HEI.DE",
+    "ASML.AS","INGA.AS","PHIA.AS","HEIA.AS","NN.AS","ABN.AS","AD.AS",
+    "RAND.AS","WKL.AS","AGN.AS","AKZA.AS","LIGHT.AS","REN.AS","URW.AS",
+    "TEF.MC","BBVA.MC","SAN.MC","ITX.MC","IBE.MC","REP.MC","FER.MC",
+    "ACS.MC","ANA.MC","MEL.MC","ELE.MC","GRF.MC","MAP.MC","IDR.MC",
+    "ENI.MI","ISP.MI","UCG.MI","G.MI","ENEL.MI","LDO.MI","CPR.MI",
+    "RACE.MI","TIT.MI","A2A.MI","AZM.MI","AMP.MI","BPE.MI",
+    "EDP.LS","GALP.LS","BCP.LS","JMT.LS","NOS.LS","SON.LS",
+    "VOLV.ST","ERICB.ST","ATCO.ST","SAND.ST","HM.ST","SWMA.ST",
+    "NOKIA.HE","NESTE.HE","FORTUM.HE","STERV.HE",
+    "NOVO.CO","DSV.CO","CARL.CO","RBREW.CO","VWS.CO",
+    "EQNR.OL","DNB.OL","TEL.OL","MOWI.OL","AKER.OL",
+    "OMV.VI","VIG.VI","ANDR.VI","RBI.VI",
+    "EBS.BR","ABI.BR","UCB.BR","SOLB.BR","AGS.BR"
+  ],
+  "etf_eligible": [
+    "CW8.PA","EWLD.PA","PAEEM.PA","PANX.PA","PAAEM.PA",
+    "ESE.PA","PSP5.PA","LCWD.PA","LYXMSE.PA","WPEA.PA",
+    "PUST.PA","LYXDOW.PA","LYXIB.PA","AMUNDI.PA",
+    "PAASI.PA","LYXBLUE.PA","C50.PA","CACC.PA",
+    "OPCVM.PA","LYXEUR.PA","SHC.PA","LYXSMGR.PA"
+  ],
+  "etf_ineligible": [
+    "SPY","QQQ","IVV","VOO","VTI","GLD","SLV",
+    "VWRL.L","IWDA.AS","CSPX.L","SWDA.L","EIMI.L",
+    "VUSA.L","VAGP.L","VUSD.L","CNDX.L",
+    "VWO","EEM","AGG","LQD","HYG","TLT"
+  ]
+}

@@ -1,0 +1,52 @@
+from fastapi import APIRouter, Query
+from typing import Optional
+
+router = APIRouter(prefix="/screener", tags=["screener"])
+
+
+@router.get("")
+async def screen(
+    country: Optional[str] = None,
+    sector: Optional[str] = None,
+    market_cap_min: Optional[float] = None,
+    market_cap_max: Optional[float] = None,
+    pe_max: Optional[float] = None,
+    dividend_yield_min: Optional[float] = None,
+    rsi_min: Optional[float] = None,
+    rsi_max: Optional[float] = None,
+    above_ma200: Optional[bool] = None,
+    pea_eligible: Optional[bool] = None,
+    sort_by: str = "market_cap",
+    sort_order: str = "desc",
+):
+    from ..services.fetcher import fetcher
+
+    filters = {
+        "country": country,
+        "sector": sector,
+        "market_cap_min": market_cap_min,
+        "market_cap_max": market_cap_max,
+        "pe_max": pe_max,
+        "dividend_yield_min": dividend_yield_min,
+        "rsi_min": rsi_min,
+        "rsi_max": rsi_max,
+        "above_ma200": above_ma200,
+    }
+    filters = {k: v for k, v in filters.items() if v is not None}
+
+    results = fetcher.screen_stocks(filters)
+
+    # Filtre PEA (post-heuristique)
+    if pea_eligible is True:
+        results = [r for r in results if r.get("pea_eligible") is True]
+
+    reverse = sort_order == "desc"
+    key_map = {
+        "market_cap": "market_cap", "price": "price",
+        "pe_ratio": "pe_ratio", "dividend_yield": "dividend_yield",
+        "rsi": "rsi", "change": "change_pct",
+    }
+    sort_key = key_map.get(sort_by, "market_cap")
+    results.sort(key=lambda x: (x.get(sort_key) or 0), reverse=reverse)
+
+    return {"count": len(results), "results": results}
