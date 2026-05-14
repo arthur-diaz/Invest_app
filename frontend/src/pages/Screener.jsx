@@ -38,17 +38,272 @@ const fmtNum   = (v, dec = 2) => v == null ? "—" : Number(v).toFixed(dec);
 
 /* ─── Constants ──────────────────────────────────────────────────────────── */
 const COUNTRIES = [
-  { code: "France", flag: "🇫🇷" }, { code: "United States", flag: "🇺🇸" },
-  { code: "Germany", flag: "🇩🇪" }, { code: "United Kingdom", flag: "🇬🇧" },
-  { code: "Netherlands", flag: "🇳🇱" }, { code: "Switzerland", flag: "🇨🇭" },
-  { code: "Japan", flag: "🇯🇵" }, { code: "Spain", flag: "🇪🇸" },
-  { code: "Italy", flag: "🇮🇹" }, { code: "Canada", flag: "🇨🇦" },
+  { code: "United States",   flag: "🇺🇸" },
+  { code: "United Kingdom",  flag: "🇬🇧" },
+  { code: "Germany",         flag: "🇩🇪" },
+  { code: "France",          flag: "🇫🇷" },
+  { code: "Japan",           flag: "🇯🇵" },
+  { code: "Canada",          flag: "🇨🇦" },
+  { code: "India",           flag: "🇮🇳" },
+  { code: "Hong Kong",       flag: "🇭🇰" },
+  { code: "Argentina",       flag: "🇦🇷" },
+  { code: "Australia",       flag: "🇦🇺" },
+  { code: "Austria",         flag: "🇦🇹" },
+  { code: "Bahrain",         flag: "🇧🇭" },
+  { code: "Bangladesh",      flag: "🇧🇩" },
+  { code: "Belgium",         flag: "🇧🇪" },
+  { code: "Brazil",          flag: "🇧🇷" },
+  { code: "Bulgaria",        flag: "🇧🇬" },
+  { code: "Chile",           flag: "🇨🇱" },
+  { code: "Colombia",        flag: "🇨🇴" },
+  { code: "Croatia",         flag: "🇭🇷" },
+  { code: "Cyprus",          flag: "🇨🇾" },
+  { code: "Czech Republic",  flag: "🇨🇿" },
+  { code: "Denmark",         flag: "🇩🇰" },
+  { code: "Egypt",           flag: "🇪🇬" },
+  { code: "Estonia",         flag: "🇪🇪" },
+  { code: "Finland",         flag: "🇫🇮" },
+  { code: "Greece",          flag: "🇬🇷" },
+  { code: "Hungary",         flag: "🇭🇺" },
+  { code: "Iceland",         flag: "🇮🇸" },
+  { code: "Indonesia",       flag: "🇮🇩" },
+  { code: "Ireland",         flag: "🇮🇪" },
+  { code: "Israel",          flag: "🇮🇱" },
+  { code: "Italy",           flag: "🇮🇹" },
+  { code: "Kenya",           flag: "🇰🇪" },
+  { code: "Kuwait",          flag: "🇰🇼" },
+  { code: "Latvia",          flag: "🇱🇻" },
+  { code: "Lithuania",       flag: "🇱🇹" },
+  { code: "Luxembourg",      flag: "🇱🇺" },
+  { code: "Mainland China",  flag: "🇨🇳" },
+  { code: "Malaysia",        flag: "🇲🇾" },
+  { code: "Mexico",          flag: "🇲🇽" },
+  { code: "Morocco",         flag: "🇲🇦" },
+  { code: "Netherlands",     flag: "🇳🇱" },
+  { code: "New Zealand",     flag: "🇳🇿" },
+  { code: "Nigeria",         flag: "🇳🇬" },
+  { code: "Norway",          flag: "🇳🇴" },
+  { code: "Pakistan",        flag: "🇵🇰" },
+  { code: "Peru",            flag: "🇵🇪" },
+  { code: "Philippines",     flag: "🇵🇭" },
+  { code: "Poland",          flag: "🇵🇱" },
+  { code: "Portugal",        flag: "🇵🇹" },
+  { code: "Qatar",           flag: "🇶🇦" },
+  { code: "Romania",         flag: "🇷🇴" },
+  { code: "Russia",          flag: "🇷🇺" },
+  { code: "Saudi Arabia",    flag: "🇸🇦" },
+  { code: "Serbia",          flag: "🇷🇸" },
+  { code: "Singapore",       flag: "🇸🇬" },
+  { code: "Slovakia",        flag: "🇸🇰" },
+  { code: "Slovenia",        flag: "🇸🇮" },
+  { code: "South Africa",    flag: "🇿🇦" },
+  { code: "South Korea",     flag: "🇰🇷" },
+  { code: "Spain",           flag: "🇪🇸" },
+  { code: "Sri Lanka",       flag: "🇱🇰" },
+  { code: "Sweden",          flag: "🇸🇪" },
+  { code: "Switzerland",     flag: "🇨🇭" },
+  { code: "Taiwan",          flag: "🇹🇼" },
+  { code: "Thailand",        flag: "🇹🇭" },
+  { code: "Tunisia",         flag: "🇹🇳" },
+  { code: "Turkey",          flag: "🇹🇷" },
+  { code: "UAE",             flag: "🇦🇪" },
+  { code: "Venezuela",       flag: "🇻🇪" },
+  { code: "Vietnam",         flag: "🇻🇳" },
 ];
+// Noms exacts retournés par TradingView
 const SECTORS = [
-  "Technology", "Healthcare", "Financials", "Consumer Discretionary",
-  "Consumer Staples", "Energy", "Industrials", "Materials",
-  "Real Estate", "Utilities", "Communication Services",
+  "Commercial Services",
+  "Communications",
+  "Consumer Durables",
+  "Consumer Non-Durables",
+  "Consumer Services",
+  "Distribution Services",
+  "Electronic Technology",
+  "Energy Minerals",
+  "Finance",
+  "Government",
+  "Health Services",
+  "Health Technology",
+  "Industrial Services",
+  "Miscellaneous",
+  "Non-Energy Minerals",
+  "Process Industries",
+  "Producer Manufacturing",
+  "Retail Trade",
+  "Technology Services",
+  "Transportation",
+  "Utilities",
 ];
+const INDUSTRIES_BY_SECTOR = {
+  "Commercial Services": [
+    "Advertising/Marketing Services",
+    "Commercial Printing/Forms",
+    "Financial Publishing/Services",
+    "Miscellaneous Commercial Services",
+    "Personnel Services",
+    "Services to the Health Industry",
+  ],
+  "Communications": [
+    "Cable/Satellite TV",
+    "Major Telecommunications",
+    "Media Conglomerates",
+    "Specialty Telecommunications",
+    "Telecommunications Equipment",
+    "Wireless Telecommunications",
+  ],
+  "Consumer Durables": [
+    "Apparel/Footwear",
+    "Auto Parts: OEM",
+    "Automotive Aftermarket",
+    "Electronics/Appliances",
+    "Home Furnishings",
+    "Motor Vehicles",
+    "Recreational Products",
+  ],
+  "Consumer Non-Durables": [
+    "Beverages: Alcoholic",
+    "Beverages: Non-Alcoholic",
+    "Food: Major Diversified",
+    "Food: Meat/Fish/Dairy",
+    "Food: Specialty/Candy",
+    "Household/Personal Care",
+    "Tobacco",
+  ],
+  "Consumer Services": [
+    "Casinos/Gaming",
+    "Hotels/Resorts/Cruise Lines",
+    "Movies/Entertainment",
+    "Other Consumer Services",
+    "Other Consumer Specialties",
+    "Restaurants",
+  ],
+  "Distribution Services": [
+    "Catalog/Specialty Distribution",
+    "Electronics Distributors",
+    "Food Distributors",
+    "Medical Distributors",
+    "Wholesale Distributors",
+  ],
+  "Electronic Technology": [
+    "Computer Communications",
+    "Computer Peripherals",
+    "Computer Processing Hardware",
+    "Electronic Components",
+    "Electronic Equipment/Instruments",
+    "Electronic Production Equipment",
+    "Semiconductors",
+    "Telecommunications Equipment",
+  ],
+  "Energy Minerals": [
+    "Coal",
+    "Contract Drilling",
+    "Integrated Oil",
+    "Oil & Gas Pipelines",
+    "Oil & Gas Production",
+    "Oil Refining/Marketing",
+    "Oilfield Services/Equipment",
+  ],
+  "Finance": [
+    "Finance/Rental/Leasing",
+    "Financial Conglomerates",
+    "Insurance Brokers/Services",
+    "Investment Banks/Brokers",
+    "Investment Managers",
+    "Investment Trusts/Mutual Funds",
+    "Life/Health Insurance",
+    "Major Banks",
+    "Multi-Line Insurance",
+    "Property/Casualty Insurance",
+    "Real Estate Investment Trusts",
+    "Regional Banks",
+    "Savings Banks",
+    "Specialty Insurance",
+  ],
+  "Government": [
+    "General Government",
+  ],
+  "Health Services": [
+    "Hospital/Nursing Management",
+    "Managed Health Care",
+    "Medical/Nursing Services",
+    "Services to the Health Industry",
+  ],
+  "Health Technology": [
+    "Biotechnology",
+    "Medical Specialties",
+    "Pharmaceuticals: Generic",
+    "Pharmaceuticals: Major",
+    "Pharmaceuticals: Other",
+  ],
+  "Industrial Services": [
+    "Engineering & Construction",
+    "Environmental Services",
+    "Industrial Conglomerates",
+    "Miscellaneous Manufacturing",
+  ],
+  "Miscellaneous": [
+    "Consumer Sundries",
+    "Miscellaneous",
+  ],
+  "Non-Energy Minerals": [
+    "Aluminum",
+    "Construction Materials",
+    "Forest Products",
+    "Other Metals/Minerals",
+    "Precious Metals",
+    "Steel",
+  ],
+  "Process Industries": [
+    "Agricultural Commodities/Milling",
+    "Chemicals: Agricultural",
+    "Chemicals: Major Diversified",
+    "Chemicals: Specialty",
+    "Containers/Packaging",
+    "Pulp & Paper",
+  ],
+  "Producer Manufacturing": [
+    "Aerospace & Defense",
+    "Building Products",
+    "Electrical Products",
+    "Industrial Machinery",
+    "Industrial Specialties",
+    "Metal Fabrication",
+    "Office Equipment/Supplies",
+    "Tools & Hardware",
+    "Trucks/Construction/Farm Machinery",
+  ],
+  "Retail Trade": [
+    "Apparel/Footwear Retail",
+    "Department Stores",
+    "Discount Stores",
+    "Drugstore Chains",
+    "Electronics/Appliance Stores",
+    "Food Retail",
+    "Home Improvement Chains",
+    "Internet Retail",
+    "Specialty Stores",
+  ],
+  "Technology Services": [
+    "Data Processing Services",
+    "Information Technology Services",
+    "Internet Software/Services",
+    "Packaged Software",
+  ],
+  "Transportation": [
+    "Air Freight/Couriers",
+    "Airlines",
+    "Marine Shipping",
+    "Other Transportation",
+    "Railroads",
+    "Trucking",
+  ],
+  "Utilities": [
+    "Alternative Power Generation",
+    "Electric Utilities",
+    "Gas Distributors",
+    "Water Utilities",
+  ],
+};
 /* Fallback côté client quand yf_ticker absent (cache ancien sans ce champ) */
 const COUNTRY_YF_SUFFIX = {
   "France": ".PA", "Germany": ".DE", "United Kingdom": ".L",
@@ -352,23 +607,111 @@ function ChartTooltip({ active, payload, label }) {
   );
 }
 
-/* -- CountryDropdown -- */
-function CountryDropdown({ selected, onChange }) {
+/* -- hook : ferme le panel au clic extérieur et focus l'input à l'ouverture -- */
+function useDropdown() {
   const [open, setOpen] = useState(false);
-  const ref = useRef(null);
+  const containerRef = useRef(null);
+  const inputRef = useRef(null);
+
   useEffect(() => {
     if (!open) return;
-    const h = (e) => { if (ref.current && !ref.current.contains(e.target)) setOpen(false); };
+    const h = (e) => { if (containerRef.current && !containerRef.current.contains(e.target)) setOpen(false); };
     document.addEventListener("mousedown", h);
-    return () => document.removeEventListener("mousedown", h);
+    // requestAnimationFrame garantit le focus APRÈS que le DOM est peint
+    const id = requestAnimationFrame(() => inputRef.current?.focus());
+    return () => { document.removeEventListener("mousedown", h); cancelAnimationFrame(id); };
   }, [open]);
+
+  return { open, setOpen, containerRef, inputRef };
+}
+
+/* -- MultiSelectDropdown -- */
+function MultiSelectDropdown({ selected, onChange, options, placeholder, minWidth = 160 }) {
+  const { open, setOpen, containerRef, inputRef } = useDropdown();
+  const [search, setSearch] = useState("");
+
+  useEffect(() => { if (!open) setSearch(""); }, [open]);
+
+  const label = selected.length === 0 ? placeholder
+    : selected.length === 1 ? selected[0]
+    : `${selected.length} sélectionnés`;
+
+  const filtered = search.trim()
+    ? options.filter((o) => o.toLowerCase().includes(search.toLowerCase()))
+    : options;
+
+  return (
+    <div className="relative" ref={containerRef}>
+      <button onClick={() => setOpen((v) => !v)}
+        className="flex items-center gap-1.5 px-3 py-2 rounded-lg border text-sm transition-all"
+        style={{ borderColor: selected.length ? "#4f7fff55" : "#2a2a3d",
+          background: selected.length ? "rgba(79,127,255,0.1)" : "#12121a",
+          color: selected.length ? "#4f7fff" : "#e8e8f0", minWidth }}>
+        <span className="flex-1 text-left truncate text-sm">{label}</span>
+        <ChevronDown size={13} className="text-muted flex-shrink-0" />
+      </button>
+      {open && (
+        <div className="absolute top-full left-0 mt-1 z-50 rounded-xl border border-subtle flex flex-col"
+          style={{ background: "#1a1a26", width: Math.max(minWidth, 240),
+            maxHeight: 340, boxShadow: "0 8px 32px rgba(0,0,0,0.5)" }}>
+          <div className="p-2 border-b border-subtle flex-shrink-0">
+            <input
+              ref={inputRef}
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              onKeyDown={(e) => e.stopPropagation()}
+              placeholder="Rechercher…"
+              autoComplete="off"
+              className="w-full px-2 py-1.5 rounded-lg text-xs border border-subtle"
+              style={{ background: "#0a0a0f", color: "#e8e8f0" }}
+            />
+          </div>
+          <div className="p-1 overflow-y-auto flex-1">
+            {!search && (
+              <button onClick={() => { onChange([]); setOpen(false); }}
+                className="w-full text-left px-3 py-2 text-xs text-muted hover:bg-white/5 rounded-lg">
+                {placeholder}
+              </button>
+            )}
+            {filtered.length === 0 && (
+              <div className="px-3 py-2 text-xs text-muted">Aucun résultat</div>
+            )}
+            {filtered.map((opt) => {
+              const active = selected.includes(opt);
+              return (
+                <button key={opt}
+                  onClick={() => onChange(active ? selected.filter((s) => s !== opt) : [...selected, opt])}
+                  className="w-full flex items-center justify-between px-3 py-1.5 text-sm hover:bg-white/5 rounded-lg"
+                  style={{ color: active ? "#4f7fff" : "#e8e8f0" }}>
+                  <span className="text-left">{opt}</span>
+                  {active && <Check size={13} className="flex-shrink-0" />}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* -- CountryDropdown -- */
+function CountryDropdown({ selected, onChange }) {
+  const { open, setOpen, containerRef, inputRef } = useDropdown();
+  const [search, setSearch] = useState("");
+
+  useEffect(() => { if (!open) setSearch(""); }, [open]);
 
   const label = selected.length === 0 ? "Tous les pays"
     : selected.length === 1 ? selected[0]
     : `${selected.length} pays`;
 
+  const filtered = search.trim()
+    ? COUNTRIES.filter(({ code }) => code.toLowerCase().includes(search.toLowerCase()))
+    : COUNTRIES;
+
   return (
-    <div className="relative" ref={ref}>
+    <div className="relative" ref={containerRef}>
       <button onClick={() => setOpen((v) => !v)}
         className="flex items-center gap-1.5 px-3 py-2 rounded-lg border text-sm transition-all"
         style={{ borderColor: selected.length ? "#4f7fff55" : "#2a2a3d",
@@ -378,22 +721,39 @@ function CountryDropdown({ selected, onChange }) {
         <ChevronDown size={13} className="text-muted flex-shrink-0" />
       </button>
       {open && (
-        <div className="absolute top-full left-0 mt-1 z-50 rounded-xl border border-subtle"
-          style={{ background: "#1a1a26", width: 220, maxHeight: 320, overflowY: "auto",
+        <div className="absolute top-full left-0 mt-1 z-50 rounded-xl border border-subtle flex flex-col"
+          style={{ background: "#1a1a26", width: 220, maxHeight: 320,
             boxShadow: "0 8px 32px rgba(0,0,0,0.5)" }}>
-          <div className="p-1">
-            <button onClick={() => { onChange([]); setOpen(false); }}
-              className="w-full text-left px-3 py-2 text-xs text-muted hover:bg-white/5 rounded-lg">
-              Tous les pays
-            </button>
-            {COUNTRIES.map(({ code, flag }) => {
+          <div className="p-2 border-b border-subtle flex-shrink-0">
+            <input
+              ref={inputRef}
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              onKeyDown={(e) => e.stopPropagation()}
+              placeholder="Rechercher…"
+              autoComplete="off"
+              className="w-full px-2 py-1.5 rounded-lg text-xs border border-subtle"
+              style={{ background: "#0a0a0f", color: "#e8e8f0" }}
+            />
+          </div>
+          <div className="p-1 overflow-y-auto flex-1">
+            {!search && (
+              <button onClick={() => { onChange([]); setOpen(false); }}
+                className="w-full text-left px-3 py-2 text-xs text-muted hover:bg-white/5 rounded-lg">
+                Tous les pays
+              </button>
+            )}
+            {filtered.length === 0 && (
+              <div className="px-3 py-2 text-xs text-muted">Aucun résultat</div>
+            )}
+            {filtered.map(({ code, flag }) => {
               const active = selected.includes(code);
               return (
                 <button key={code}
                   onClick={() => onChange(active ? selected.filter((c) => c !== code) : [...selected, code])}
                   className="w-full flex items-center justify-between px-3 py-1.5 text-sm hover:bg-white/5 rounded-lg"
                   style={{ color: active ? "#4f7fff" : "#e8e8f0" }}>
-                  <span>{code}</span>
+                  <span>{flag} {code}</span>
                   {active && <Check size={13} />}
                 </button>
               );
@@ -417,14 +777,34 @@ function FilterBar({ filters, onChange, onApply, onReset, count, loading }) {
         <CountryDropdown selected={filters.countries || []}
           onChange={(val) => onChange({ ...filters, countries: val })} />
 
-        <select value={filters.sector || ""}
-          onChange={(e) => onChange({ ...filters, sector: e.target.value || undefined })}
-          className="px-3 py-2 rounded-lg border text-sm"
-          style={{ background: "#12121a", borderColor: filters.sector ? "#4f7fff55" : "#2a2a3d",
-            color: filters.sector ? "#4f7fff" : "#e8e8f0" }}>
-          <option value="">Tous secteurs</option>
-          {SECTORS.map((s) => <option key={s} value={s}>{s}</option>)}
-        </select>
+        <MultiSelectDropdown
+          selected={filters.sectors || []}
+          onChange={(val) => {
+            const newInds = (filters.industries || []).filter((ind) =>
+              val.length === 0 || val.some((s) => (INDUSTRIES_BY_SECTOR[s] || []).includes(ind))
+            );
+            onChange({ ...filters, sectors: val.length ? val : undefined, industries: newInds.length ? newInds : undefined });
+          }}
+          options={SECTORS}
+          placeholder="Tous secteurs"
+          minWidth={160}
+        />
+
+        {(() => {
+          const activeSectors = filters.sectors || [];
+          const availableIndustries = activeSectors.length === 0
+            ? Object.values(INDUSTRIES_BY_SECTOR).flat().sort()
+            : [...new Set(activeSectors.flatMap((s) => INDUSTRIES_BY_SECTOR[s] || []))].sort();
+          return (
+            <MultiSelectDropdown
+              selected={filters.industries || []}
+              onChange={(val) => onChange({ ...filters, industries: val.length ? val : undefined })}
+              options={availableIndustries}
+              placeholder="Toutes industries"
+              minWidth={180}
+            />
+          );
+        })()}
 
         <div className="flex rounded-lg border border-subtle overflow-hidden">
           {[["", "Tous"], ["stock", "Actions"], ["etf", "ETF"]].map(([val, lbl]) => (
@@ -550,6 +930,10 @@ export default function Screener() {
     const params = { ...filters };
     if (filters.countries?.length === 1) params.country = filters.countries[0];
     delete params.countries;
+    if (filters.sectors?.length) params.sector = filters.sectors.join(",");
+    delete params.sectors;
+    if (filters.industries?.length) params.industry = filters.industries.join(",");
+    delete params.industries;
     delete params.limit;
     delete params._capMinDisplay;
     delete params._capMaxDisplay;
@@ -586,7 +970,8 @@ export default function Screener() {
         />
       ),
     },
-    { accessorKey: "sector",  header: "Secteur", cell: ({ getValue }) => <span className="text-sm truncate max-w-[120px] block">{getValue() || "—"}</span> },
+    { accessorKey: "sector",   header: "Secteur",   cell: ({ getValue }) => <span className="text-sm truncate max-w-[120px] block">{getValue() || "—"}</span> },
+    { accessorKey: "industry", header: "Industrie", cell: ({ getValue }) => <span className="text-sm truncate max-w-[150px] block">{getValue() || "—"}</span> },
     {
       accessorKey: "price",
       header: "Prix",
