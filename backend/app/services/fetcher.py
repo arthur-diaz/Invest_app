@@ -227,28 +227,46 @@ class MarketDataFetcher:
 
     # Pays → suffixe yfinance (fallback quand exchange est ambigu)
     _COUNTRY_SUFFIX: dict = {
-        "France": ".PA",
-        "Germany": ".DE",
+        "United States":  "",
         "United Kingdom": ".L",
-        "Netherlands": ".AS",
-        "Belgium": ".BR",
-        "Portugal": ".LS",
-        "Spain": ".MC",
-        "Italy": ".MI",
-        "Switzerland": ".SW",
-        "Japan": ".T",
-        "Canada": ".TO",
-        "Australia": ".AX",
-        "Hong Kong": ".HK",
-        "Sweden": ".ST",
-        "Norway": ".OL",
-        "Denmark": ".CO",
-        "Finland": ".HE",
-        "Austria": ".VI",
-        "Singapore": ".SI",
-        "United States": "",
-        "South Korea": ".KS",
-        "China": ".SS",  # Shanghai par défaut
+        "Germany":        ".DE",
+        "France":         ".PA",
+        "Japan":          ".T",
+        "Canada":         ".TO",
+        "India":          ".NS",
+        "Hong Kong":      ".HK",
+        "Mainland China": ".SS",
+        "China":          ".SS",
+        "Australia":      ".AX",
+        "New Zealand":    ".NZ",
+        "Singapore":      ".SI",
+        "South Korea":    ".KS",
+        "Taiwan":         ".TW",
+        "Indonesia":      ".JK",
+        "Malaysia":       ".KL",
+        "Thailand":       ".BK",
+        "Italy":          ".MI",
+        "Spain":          ".MC",
+        "Netherlands":    ".AS",
+        "Switzerland":    ".SW",
+        "Belgium":        ".BR",
+        "Portugal":       ".LS",
+        "Sweden":         ".ST",
+        "Norway":         ".OL",
+        "Denmark":        ".CO",
+        "Finland":        ".HE",
+        "Austria":        ".VI",
+        "Greece":         ".AT",
+        "Poland":         ".WA",
+        "Russia":         ".ME",
+        "Turkey":         ".IS",
+        "Israel":         ".TA",
+        "Saudi Arabia":   ".SR",
+        "South Africa":   ".JO",
+        "Brazil":         ".SA",
+        "Argentina":      ".BA",
+        "Mexico":         ".MX",
+        "Egypt":          ".CA",
     }
 
     def _build_yf_ticker(self, raw_tv: str, country: str | None) -> str:
@@ -275,32 +293,85 @@ class MarketDataFetcher:
 
     # Mapping pays (UI) → code marché TradingView
     _MARKET_MAP = {
-        "France": "france",
-        "United States": "america",
-        "Germany": "germany",
+        "United States":  "america",
         "United Kingdom": "uk",
-        "Netherlands": "netherlands",
-        "Switzerland": "switzerland",
-        "Japan": "japan",
-        "Spain": "spain",
-        "Italy": "italy",
-        "Canada": "canada",
-        "Belgium": "belgium",
-        "Portugal": "portugal",
-        "Sweden": "sweden",
-        "Norway": "norway",
-        "Denmark": "denmark",
-        "Australia": "australia",
-        "Hong Kong": "hongkong",
-        "China": "china",
+        "Germany":        "germany",
+        "France":         "france",
+        "Japan":          "japan",
+        "Canada":         "canada",
+        "India":          "india",
+        "Hong Kong":      "hongkong",
+        "Mainland China": "china",
+        "Australia":      "australia",
+        "New Zealand":    "newzealand",
+        "Singapore":      "singapore",
+        "South Korea":    "korea",
+        "Taiwan":         "taiwan",
+        "Indonesia":      "indonesia",
+        "Malaysia":       "malaysia",
+        "Thailand":       "thailand",
+        "Philippines":    "philippines",
+        "Vietnam":        "vietnam",
+        "Pakistan":       "pakistan",
+        "Bangladesh":     "bangladesh",
+        "Sri Lanka":      "srilanka",
+        "Italy":          "italy",
+        "Spain":          "spain",
+        "Netherlands":    "netherlands",
+        "Switzerland":    "switzerland",
+        "Belgium":        "belgium",
+        "Portugal":       "portugal",
+        "Sweden":         "sweden",
+        "Norway":         "norway",
+        "Denmark":        "denmark",
+        "Finland":        "finland",
+        "Austria":        "austria",
+        "Greece":         "greece",
+        "Ireland":        "ireland",
+        "Luxembourg":     "luxembourg",
+        "Iceland":        "iceland",
+        "Poland":         "poland",
+        "Czech Republic": "czech",
+        "Hungary":        "hungary",
+        "Romania":        "romania",
+        "Bulgaria":       "bulgaria",
+        "Croatia":        "croatia",
+        "Serbia":         "serbia",
+        "Slovakia":       "slovakia",
+        "Slovenia":       "slovenia",
+        "Cyprus":         "cyprus",
+        "Estonia":        "estonia",
+        "Latvia":         "latvia",
+        "Lithuania":      "lithuania",
+        "Russia":         "russia",
+        "Turkey":         "turkey",
+        "Israel":         "israel",
+        "Saudi Arabia":   "saudi",
+        "UAE":            "uae",
+        "Qatar":          "qatar",
+        "Kuwait":         "kuwait",
+        "Bahrain":        "bahrain",
+        "Egypt":          "egypt",
+        "Morocco":        "morocco",
+        "Tunisia":        "tunisia",
+        "Kenya":          "kenya",
+        "Nigeria":        "nigeria",
+        "South Africa":   "southafrica",
+        "Brazil":         "brazil",
+        "Argentina":      "argentina",
+        "Mexico":         "mexico",
+        "Colombia":       "colombia",
+        "Chile":          "chile",
+        "Peru":           "peru",
+        "Venezuela":      "venezuela",
     }
 
     # Suffixe yfinance par marché TV — prioritaire sur le pays de l'entreprise.
     # Quand markets=["france"], TOUT est coté à Paris → .PA, même si l'entreprise
     # est immatriculée aux Pays-Bas (Airbus, STM, Stellantis…).
     _MARKET_EXCHANGE_SUFFIX = {
+        # Europe occidentale
         "france":      ".PA",
-        "america":     "",
         "germany":     ".DE",
         "uk":          ".L",
         "netherlands": ".AS",
@@ -314,11 +385,47 @@ class MarketDataFetcher:
         "denmark":     ".CO",
         "finland":     ".HE",
         "austria":     ".VI",
-        "japan":       ".T",
+        "ireland":     ".IR",
+        "luxembourg":  ".LU",
+        # Europe de l'Est
+        "poland":      ".WA",
+        "czech":       ".PR",
+        "hungary":     ".BD",
+        "greece":      ".AT",
+        "romania":     ".RO",
+        "bulgaria":    ".BG",
+        "croatia":     ".ZG",
+        "serbia":      ".SB",
+        # Amérique du Nord
+        "america":     "",
         "canada":      ".TO",
+        # Amérique latine
+        "brazil":      ".SA",
+        "argentina":   ".BA",
+        "mexico":      ".MX",
+        "chile":       ".SN",
+        "colombia":    ".CL",
+        "peru":        ".LM",
+        # Asie-Pacifique
+        "japan":       ".T",
         "australia":   ".AX",
+        "newzealand":  ".NZ",
         "hongkong":    ".HK",
         "china":       ".SS",
+        "korea":       ".KS",
+        "taiwan":      ".TW",
+        "india":       ".NS",
+        "singapore":   ".SI",
+        "malaysia":    ".KL",
+        "indonesia":   ".JK",
+        "thailand":    ".BK",
+        # Moyen-Orient / Afrique
+        "turkey":      ".IS",
+        "israel":      ".TA",
+        "saudi":       ".SR",
+        "southafrica": ".JO",
+        "russia":      ".ME",
+        "egypt":       ".CA",
     }
 
     # Taux de conversion EUR→USD approximatif (TV travaille en USD)
@@ -331,7 +438,7 @@ class MarketDataFetcher:
             q = Query().select(
                 "name", "description", "close", "change", "volume", "market_cap_basic",
                 "price_earnings_ttm", "dividends_yield_current",
-                "RSI", "SMA200", "sector", "country", "type",
+                "RSI", "SMA200", "sector", "industry", "country", "type",
             )
 
             # Filtre capitalisation boursière (en EUR, converti en USD pour TV)
@@ -344,7 +451,19 @@ class MarketDataFetcher:
 
             sector = filters.get("sector")
             if sector:
-                q = q.where(col("sector") == sector)
+                sectors = [s.strip() for s in sector.split(",") if s.strip()]
+                if len(sectors) == 1:
+                    q = q.where(col("sector") == sectors[0])
+                else:
+                    q = q.where(col("sector").isin(sectors))
+
+            industry = filters.get("industry")
+            if industry:
+                industries = [i.strip() for i in industry.split(",") if i.strip()]
+                if len(industries) == 1:
+                    q = q.where(col("industry") == industries[0])
+                else:
+                    q = q.where(col("industry").isin(industries))
 
             pe_max = filters.get("pe_max")
             if pe_max is not None:
@@ -423,6 +542,7 @@ class MarketDataFetcher:
                     "rsi":              _v(row.get("RSI")),
                     "above_ma200":      above,
                     "sector":           _v(row.get("sector")),
+                    "industry":         _v(row.get("industry")),
                     "country":          country,
                     "pea_eligible":     pea["eligible"],
                     "pea_confidence":   pea["confidence"],

@@ -8,6 +8,7 @@ router = APIRouter(prefix="/screener", tags=["screener"])
 async def screen(
     country: Optional[str] = None,
     sector: Optional[str] = None,
+    industry: Optional[str] = None,
     market_cap_min: Optional[float] = None,
     market_cap_max: Optional[float] = None,
     pe_max: Optional[float] = None,
@@ -24,6 +25,7 @@ async def screen(
     filters = {
         "country": country,
         "sector": sector,
+        "industry": industry,
         "market_cap_min": market_cap_min,
         "market_cap_max": market_cap_max,
         "pe_max": pe_max,
