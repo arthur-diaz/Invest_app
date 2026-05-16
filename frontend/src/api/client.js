@@ -37,8 +37,19 @@ export const getEtfInfo = (ticker) =>
   api.get(`/api/market/etf/${ticker}`).then((r) => r.data);
 
 // Screener
+export const getSectorMedians = (sector, market) =>
+  api.get("/api/market/sector-medians", { params: { sector, market } }).then((r) => r.data);
+export const getPiotroski = (ticker) =>
+  api.get(`/api/market/piotroski/${ticker}`).then((r) => r.data);
+export const getAnalystData = (ticker) =>
+  api.get(`/api/market/analyst/${ticker}`).then((r) => r.data);
+
 export const screenStocks = (filters) =>
   api.get("/api/screener", { params: filters }).then((r) => r.data);
+export const screenEtfs = (filters) =>
+  api.get("/api/screener/etf", { params: filters }).then((r) => r.data);
+export const getEtfTaxonomy = () =>
+  api.get("/api/screener/etf-taxonomy").then((r) => r.data);
 
 // Multi-portfolios
 export const getPortfolios = () =>

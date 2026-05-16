@@ -14,12 +14,13 @@ import {
 import {
   Search, ChevronUp, ChevronDown, ChevronsUpDown,
   Plus, Check, AlertCircle, Download, X, Star,
-  TrendingUp, TrendingDown, Minus,
+  TrendingUp, TrendingDown, Minus, SlidersHorizontal,
 } from "lucide-react";
 import { useAppStore } from "../store/index.js";
 import {
   getHistory, getFundamentals, getTechnical, createTransaction,
   getWatchlistGroups, addItemToGroup, createWatchlistGroup,
+  getEtfTaxonomy,
 } from "../api/client.js";
 import { debounce } from "../utils/debounce.js";
 import StockDetailDrawer from "../components/stock/StockDetailDrawer.jsx";
@@ -765,8 +766,37 @@ function CountryDropdown({ selected, onChange }) {
   );
 }
 
-/* -- FilterBar -- */
-function FilterBar({ filters, onChange, onApply, onReset, count, loading }) {
+/* -- ColumnToggle -- */
+function ColumnToggle({ optCols, visible, onToggle }) {
+  const { open, setOpen, containerRef } = useDropdown();
+  return (
+    <div className="relative" ref={containerRef}>
+      <button onClick={() => setOpen((v) => !v)}
+        className="flex items-center gap-2 px-3 py-2 rounded-lg border border-subtle text-sm transition-colors"
+        style={{ color: visible.length ? "#4f7fff" : "#8888aa",
+          borderColor: visible.length ? "#4f7fff55" : undefined }}>
+        <SlidersHorizontal size={14} />
+        Colonnes {visible.length ? `(+${visible.length})` : ""}
+      </button>
+      {open && (
+        <div className="absolute top-full right-0 mt-1 z-50 rounded-xl border border-subtle p-1"
+          style={{ background: "#1a1a26", minWidth: 160, boxShadow: "0 8px 32px rgba(0,0,0,0.5)" }}>
+          {optCols.map(({ key, label }) => (
+            <label key={key}
+              className="flex items-center gap-2.5 px-3 py-1.5 rounded-lg hover:bg-white/5 cursor-pointer select-none text-sm"
+              style={{ color: visible.includes(key) ? "#4f7fff" : "#e8e8f0" }}>
+              <input type="checkbox" checked={visible.includes(key)} onChange={() => onToggle(key)} className="w-3.5 h-3.5" />
+              {label}
+            </label>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* -- StockFilterBar -- */
+function StockFilterBar({ filters, onChange, onApply, onReset, count, loading }) {
   const [advanced, setAdvanced] = useState(false);
   const hasAdvanced = !!(filters.market_cap_min || filters.market_cap_max || filters.pe_max
     || filters.dividend_yield_min || filters.rsi_min || filters.rsi_max);
@@ -805,17 +835,6 @@ function FilterBar({ filters, onChange, onApply, onReset, count, loading }) {
             />
           );
         })()}
-
-        <div className="flex rounded-lg border border-subtle overflow-hidden">
-          {[["", "Tous"], ["stock", "Actions"], ["etf", "ETF"]].map(([val, lbl]) => (
-            <button key={val} onClick={() => onChange({ ...filters, asset_type: val || undefined })}
-              className="px-3 py-2 text-xs font-medium transition-all"
-              style={{ background: (filters.asset_type || "") === val ? "#4f7fff" : "#12121a",
-                color: (filters.asset_type || "") === val ? "#fff" : "#8888aa" }}>
-              {lbl}
-            </button>
-          ))}
-        </div>
 
         <div className="h-6 w-px flex-shrink-0" style={{ background: "#2a2a3d" }} />
 
@@ -916,118 +935,294 @@ function FilterBar({ filters, onChange, onApply, onReset, count, loading }) {
 }
 
 
+/* -- EtfFilterBar -- */
+function EtfFilterBar({ filters, onChange, taxonomy, onApply, onReset, count, loading }) {
+  const [advanced, setAdvanced] = useState(false);
+  const hasAdvanced = !!(filters.rsi_min || filters.rsi_max);
+
+  const assetClasses = Object.keys(taxonomy).sort();
+
+  const availableCategories = useMemo(() => {
+    const acs = filters.asset_classes || [];
+    const src = acs.length ? acs.map((ac) => taxonomy[ac] || {}) : Object.values(taxonomy);
+    return [...new Set(src.flatMap((ac) => Object.keys(ac)))].sort();
+  }, [filters.asset_classes, taxonomy]);
+
+  const availableFocuses = useMemo(() => {
+    const acs  = filters.asset_classes  || [];
+    const cats = filters.categories     || [];
+    const src  = acs.length
+      ? acs.flatMap((ac) => cats.length
+          ? cats.map((cat) => taxonomy[ac]?.[cat] || {})
+          : Object.values(taxonomy[ac] || {}))
+      : Object.values(taxonomy).flatMap((ac) => cats.length
+          ? cats.map((cat) => ac[cat] || {})
+          : Object.values(ac));
+    return [...new Set(src.flatMap((c) => Object.keys(c)))].sort();
+  }, [filters.asset_classes, filters.categories, taxonomy]);
+
+  const availableNiches = useMemo(() => {
+    const acs  = filters.asset_classes  || [];
+    const cats = filters.categories     || [];
+    const focs = filters.focuses        || [];
+    const src  = acs.length
+      ? acs.flatMap((ac) => cats.length
+          ? cats.flatMap((cat) => focs.length
+              ? focs.map((foc) => taxonomy[ac]?.[cat]?.[foc] || [])
+              : Object.values(taxonomy[ac]?.[cat] || {}))
+          : Object.values(taxonomy[ac] || {}).flatMap((cat) => focs.length
+              ? focs.map((foc) => cat[foc] || [])
+              : Object.values(cat)))
+      : Object.values(taxonomy).flatMap((ac) => Object.values(ac).flatMap((cat) =>
+          focs.length ? focs.map((foc) => cat[foc] || []) : Object.values(cat)));
+    return [...new Set(src.flat())].sort();
+  }, [filters.asset_classes, filters.categories, filters.focuses, taxonomy]);
+
+  const filterChildren = (children, available) =>
+    (children || []).filter((v) => available.includes(v));
+
+  const onAssetClassChange = (val) => {
+    const newCats  = filterChildren(filters.categories, val.length === 0
+      ? availableCategories
+      : [...new Set(val.flatMap((ac) => Object.keys(taxonomy[ac] || {})))]);
+    onChange({ ...filters, asset_classes: val.length ? val : undefined,
+      categories: newCats.length ? newCats : undefined,
+      focuses: undefined, niches: undefined });
+  };
+
+  const onCategoryChange = (val) => {
+    onChange({ ...filters, categories: val.length ? val : undefined,
+      focuses: undefined, niches: undefined });
+  };
+
+  const onFocusChange = (val) => {
+    onChange({ ...filters, focuses: val.length ? val : undefined, niches: undefined });
+  };
+
+  const FilterCheckbox = ({ field, label, color = "#4f7fff" }) => (
+    <label className="flex items-center gap-1.5 cursor-pointer select-none text-sm px-3 py-2 rounded-lg border transition-all"
+      style={{ borderColor: filters[field] ? `${color}55` : "#2a2a3d",
+        background: filters[field] ? `${color}1a` : "transparent",
+        color: filters[field] ? color : "#8888aa" }}>
+      <input type="checkbox" checked={!!filters[field]}
+        onChange={(e) => onChange({ ...filters, [field]: e.target.checked || undefined })}
+        className="w-3.5 h-3.5" />
+      {label}
+    </label>
+  );
+
+  return (
+    <div className="card p-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <CountryDropdown selected={filters.countries || []}
+          onChange={(val) => onChange({ ...filters, countries: val })} />
+
+        <div className="h-6 w-px flex-shrink-0" style={{ background: "#2a2a3d" }} />
+
+        <MultiSelectDropdown selected={filters.asset_classes || []} onChange={onAssetClassChange}
+          options={assetClasses} placeholder="Asset Class" minWidth={150} />
+        <MultiSelectDropdown selected={filters.categories || []} onChange={onCategoryChange}
+          options={availableCategories} placeholder="Catégorie" minWidth={150} />
+        <MultiSelectDropdown selected={filters.focuses || []} onChange={onFocusChange}
+          options={availableFocuses} placeholder="Focus" minWidth={140} />
+        <MultiSelectDropdown selected={filters.niches || []}
+          onChange={(val) => onChange({ ...filters, niches: val.length ? val : undefined })}
+          options={availableNiches} placeholder="Niche" minWidth={140} />
+
+        <div className="h-6 w-px flex-shrink-0" style={{ background: "#2a2a3d" }} />
+
+        <FilterCheckbox field="pea_eligible" label="PEA" color="#22c55e" />
+        <FilterCheckbox field="above_ma200" label="↑ MA200" />
+
+        <button onClick={() => setAdvanced((v) => !v)}
+          className="flex items-center gap-1 px-3 py-2 rounded-lg border text-xs transition-all"
+          style={{ borderColor: (advanced || hasAdvanced) ? "#4f7fff55" : "#2a2a3d",
+            color: (advanced || hasAdvanced) ? "#4f7fff" : "#8888aa" }}>
+          Avancé {hasAdvanced ? "●" : ""}
+          <ChevronDown size={12} style={{ transform: advanced ? "rotate(180deg)" : undefined, transition: "transform 0.2s" }} />
+        </button>
+
+        <div className="flex-1" />
+        {count > 0 && <span className="text-xs text-muted font-mono">{count} résultat{count > 1 ? "s" : ""}</span>}
+        <button onClick={onReset} title="Réinitialiser" className="p-2 rounded-lg border border-subtle text-muted hover:text-dark-text transition-colors">
+          <X size={14} />
+        </button>
+        <button onClick={onApply} disabled={loading}
+          className="px-4 py-2 rounded-lg text-sm font-semibold disabled:opacity-50"
+          style={{ background: "#4f7fff", color: "#fff" }}>
+          {loading ? "…" : "Appliquer"}
+        </button>
+      </div>
+
+      {advanced && (
+        <div className="flex flex-wrap items-end gap-4 mt-3 pt-3 border-t border-subtle">
+          <div className="flex items-center gap-2">
+            <span className="text-xs text-muted">RSI</span>
+            <input type="number" min="0" max="100" placeholder="Min"
+              value={filters.rsi_min ?? ""}
+              onChange={(e) => onChange({ ...filters, rsi_min: e.target.value ? Number(e.target.value) : undefined })}
+              className="w-16 px-2 py-1.5 rounded border border-subtle text-xs font-mono text-center"
+              style={{ background: "#0a0a0f", color: "#e8e8f0" }} />
+            <span className="text-muted text-xs">—</span>
+            <input type="number" min="0" max="100" placeholder="Max"
+              value={filters.rsi_max ?? ""}
+              onChange={(e) => onChange({ ...filters, rsi_max: e.target.value ? Number(e.target.value) : undefined })}
+              className="w-16 px-2 py-1.5 rounded border border-subtle text-xs font-mono text-center"
+              style={{ background: "#0a0a0f", color: "#e8e8f0" }} />
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 /* ─── Main Screener page ─────────────────────────────────────────────────── */
 export default function Screener() {
-  const { screenerFilters, screenerResults, screenerCount, screenerLoading, runScreener } = useAppStore();
-  const [filters, setFilters]       = useState(screenerFilters);
+  const { screenerResults, screenerCount, screenerLoading, runScreener, runEtfScreener, clearScreenerResults } = useAppStore();
+  const [assetType, setAssetType]       = useState("stock");
+  const [stockFilters, setStockFilters] = useState({});
+  const [etfFilters, setEtfFilters]     = useState({});
+  const [etfTaxonomy, setEtfTaxonomy]   = useState({});
   const [globalFilter, setGlobalFilter] = useState("");
-  const [sorting, setSorting]       = useState([]);
+  const [sorting, setSorting]           = useState([]);
   const [selectedStock, setSelectedStock] = useState(null);
+
+  useEffect(() => {
+    getEtfTaxonomy().then(setEtfTaxonomy).catch(() => {});
+  }, []);
 
   const debouncedSearch = useCallback(debounce((val) => setGlobalFilter(val), 300), []);
 
-  const handleApply = () => {
-    const params = { ...filters };
-    if (filters.countries?.length === 1) params.country = filters.countries[0];
+  const handleStockApply = () => {
+    const params = { ...stockFilters };
+    if (stockFilters.countries?.length === 1) params.country = stockFilters.countries[0];
     delete params.countries;
-    if (filters.sectors?.length) params.sector = filters.sectors.join(",");
+    if (stockFilters.sectors?.length) params.sector = stockFilters.sectors.join(",");
     delete params.sectors;
-    if (filters.industries?.length) params.industry = filters.industries.join(",");
+    if (stockFilters.industries?.length) params.industry = stockFilters.industries.join(",");
     delete params.industries;
-    delete params.limit;
     delete params._capMinDisplay;
     delete params._capMaxDisplay;
     runScreener(params);
   };
 
-  const handleReset = () => { setFilters({}); runScreener({}); };
+  const handleEtfApply = () => {
+    const p = {};
+    if (etfFilters.countries?.length === 1) p.country = etfFilters.countries[0];
+    if (etfFilters.asset_classes?.length)   p.asset_class = etfFilters.asset_classes.join(",");
+    if (etfFilters.categories?.length)      p.category = etfFilters.categories.join(",");
+    if (etfFilters.focuses?.length)         p.focus = etfFilters.focuses.join(",");
+    if (etfFilters.niches?.length)          p.niche = etfFilters.niches.join(",");
+    if (etfFilters.rsi_min != null) p.rsi_min = etfFilters.rsi_min;
+    if (etfFilters.rsi_max != null) p.rsi_max = etfFilters.rsi_max;
+    if (etfFilters.above_ma200) p.above_ma200 = etfFilters.above_ma200;
+    if (etfFilters.pea_eligible) p.pea_eligible = etfFilters.pea_eligible;
+    runEtfScreener(p);
+  };
 
-  const columns = useMemo(() => [
-    {
-      accessorKey: "ticker",
-      header: "Ticker",
-      cell: ({ getValue }) => <span className="font-mono font-semibold text-accent">{getValue()}</span>,
-    },
-    {
-      accessorKey: "name",
-      header: "Nom",
-      cell: ({ getValue }) => (
-        <span className="truncate max-w-[160px] block text-sm" style={{ color: "#e8e8f0" }}>
-          {getValue() || "—"}
-        </span>
-      ),
-    },
-    { accessorKey: "country", header: "Pays", cell: ({ getValue }) => <span className="text-sm">{getValue() || "—"}</span> },
-    {
-      id: "pea",
-      header: "PEA",
-      enableSorting: false,
-      cell: ({ row }) => (
-        <PEABadge
-          eligible={row.original.pea_eligible}
-          confidence={row.original.pea_confidence}
-          reason={row.original.pea_reason}
-        />
-      ),
-    },
-    { accessorKey: "sector",   header: "Secteur",   cell: ({ getValue }) => <span className="text-sm truncate max-w-[120px] block">{getValue() || "—"}</span> },
-    { accessorKey: "industry", header: "Industrie", cell: ({ getValue }) => <span className="text-sm truncate max-w-[150px] block">{getValue() || "—"}</span> },
-    {
-      accessorKey: "price",
-      header: "Prix",
-      cell: ({ getValue }) => <span className="font-mono">{fmtPrice(getValue())}</span>,
-    },
-    {
-      accessorKey: "change_pct",
-      header: "Var. J",
-      cell: ({ getValue }) => {
-        const v = getValue();
-        return <span className="font-mono" style={{ color: v == null ? "#8888aa" : v >= 0 ? "#22c55e" : "#ef4444" }}>{fmtPct(v)}</span>;
-      },
-    },
-    {
-      accessorKey: "market_cap",
-      header: "Mkt Cap",
-      cell: ({ getValue }) => <span className="font-mono">{fmtBig(getValue())}</span>,
-    },
-    {
-      accessorKey: "pe_ratio",
-      header: "P/E",
-      cell: ({ getValue }) => <span className="font-mono">{getValue() != null ? Number(getValue()).toFixed(1) : "—"}</span>,
-    },
-    {
-      accessorKey: "dividend_yield",
-      header: "Div.",
-      cell: ({ getValue }) => {
-        const v = getValue();
-        return <span className="font-mono">{v != null ? `${Number(v).toFixed(2)}%` : "—"}</span>;
-      },
-    },
-    { accessorKey: "rsi",       header: "RSI",   cell: ({ getValue }) => <RSIBadge value={getValue()} /> },
-    { accessorKey: "above_ma200", header: "MA200", cell: ({ getValue }) => <MA200Badge above={getValue()} /> },
-    {
-      id: "sparkline",
-      header: "1M",
-      enableSorting: false,
-      cell: ({ row }) => {
+  const handleApply = assetType === "stock" ? handleStockApply : handleEtfApply;
+  const handleReset = () => {
+    if (assetType === "stock") { setStockFilters({}); runScreener({}); }
+    else { setEtfFilters({}); runEtfScreener({}); }
+  };
+
+  const [visibleOptCols, setVisibleOptCols] = useState(() => {
+    try { return JSON.parse(localStorage.getItem("screener_visible_cols") || "[]"); }
+    catch { return []; }
+  });
+  const toggleOptCol = (key) => setVisibleOptCols((prev) => {
+    const next = prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key];
+    localStorage.setItem("screener_visible_cols", JSON.stringify(next));
+    return next;
+  });
+
+  const fmtPerfCol = (v) => {
+    if (v == null) return <span className="font-mono text-muted">—</span>;
+    const n = Number(v);
+    return (
+      <span className="font-mono font-medium" style={{ color: n >= 0 ? "#22c55e" : "#ef4444" }}>
+        {n >= 0 ? "↗" : "↘"} {Math.abs(n).toFixed(2)}%
+      </span>
+    );
+  };
+
+  const OPT_COL_DEFS = {
+    perf_w:   { accessorKey: "perf_w",   header: "Perf. 1S", cell: ({ getValue }) => fmtPerfCol(getValue()) },
+    perf_3m:  { accessorKey: "perf_3m",  header: "Perf. 3M", cell: ({ getValue }) => fmtPerfCol(getValue()) },
+    perf_6m:  { accessorKey: "perf_6m",  header: "Perf. 6M", cell: ({ getValue }) => fmtPerfCol(getValue()) },
+    perf_5y:  { accessorKey: "perf_5y",  header: "Perf. 5A", cell: ({ getValue }) => fmtPerfCol(getValue()) },
+    pb_ratio: { accessorKey: "pb_ratio", header: "P/B",       cell: ({ getValue }) => <span className="font-mono">{getValue() != null ? Number(getValue()).toFixed(1) : "—"}</span> },
+    beta:     { accessorKey: "beta",     header: "Beta",      cell: ({ getValue }) => <span className="font-mono">{getValue() != null ? Number(getValue()).toFixed(2) : "—"}</span> },
+    volume:   { accessorKey: "volume",   header: "Volume",    cell: ({ getValue }) => <span className="font-mono">{fmtBig(getValue())}</span> },
+  };
+  const OPT_COL_LIST = [
+    { key: "perf_w",   label: "Perf. 1S" },
+    { key: "perf_3m",  label: "Perf. 3M" },
+    { key: "perf_6m",  label: "Perf. 6M" },
+    { key: "perf_5y",  label: "Perf. 5A" },
+    { key: "pb_ratio", label: "P/B" },
+    { key: "beta",     label: "Beta" },
+    { key: "volume",   label: "Volume" },
+  ];
+
+  const stockColumns = useMemo(() => {
+    const fixed = [
+      { accessorKey: "ticker", header: "Ticker", cell: ({ getValue }) => <span className="font-mono font-semibold text-accent">{getValue()}</span> },
+      { accessorKey: "name",   header: "Nom",    cell: ({ getValue }) => <span className="truncate max-w-[160px] block text-sm" style={{ color: "#e8e8f0" }}>{getValue() || "—"}</span> },
+      { accessorKey: "country", header: "Pays",  cell: ({ getValue }) => <span className="text-sm">{getValue() || "—"}</span> },
+      { id: "pea", header: "PEA", enableSorting: false, cell: ({ row }) => <PEABadge eligible={row.original.pea_eligible} confidence={row.original.pea_confidence} reason={row.original.pea_reason} /> },
+      { accessorKey: "sector",   header: "Secteur",   cell: ({ getValue }) => <span className="text-sm truncate max-w-[120px] block">{getValue() || "—"}</span> },
+      { accessorKey: "industry", header: "Industrie", cell: ({ getValue }) => <span className="text-sm truncate max-w-[140px] block">{getValue() || "—"}</span> },
+      { accessorKey: "price",      header: "Prix",    cell: ({ getValue }) => <span className="font-mono">{fmtPrice(getValue())}</span> },
+      { accessorKey: "change_pct", header: "Var. J",  cell: ({ getValue }) => fmtPerfCol(getValue()) },
+      { accessorKey: "perf_1m",    header: "Perf. 1M", cell: ({ getValue }) => fmtPerfCol(getValue()) },
+      { accessorKey: "perf_1y",    header: "Perf. 1A", cell: ({ getValue }) => fmtPerfCol(getValue()) },
+      { accessorKey: "market_cap", header: "Mkt Cap",  cell: ({ getValue }) => <span className="font-mono">{fmtBig(getValue())}</span> },
+      { accessorKey: "pe_ratio",   header: "P/E",      cell: ({ getValue }) => <span className="font-mono">{getValue() != null ? Number(getValue()).toFixed(1) : "—"}</span> },
+      { accessorKey: "dividend_yield", header: "Div.", cell: ({ getValue }) => { const v = getValue(); return <span className="font-mono">{v != null ? `${Number(v).toFixed(2)}%` : "—"}</span>; } },
+      { accessorKey: "rsi",        header: "RSI",  cell: ({ getValue }) => <RSIBadge value={getValue()} /> },
+      { accessorKey: "above_ma200", header: "MA200", cell: ({ getValue }) => <MA200Badge above={getValue()} /> },
+    ];
+    const optional = visibleOptCols.map((k) => OPT_COL_DEFS[k]).filter(Boolean);
+    const tail = [
+      { id: "sparkline", header: "Cours", enableSorting: false, cell: ({ row }) => {
         const s = row.original;
-        const t = s.yf_ticker || (s.country && COUNTRY_YF_SUFFIX[s.country]
-          ? s.ticker + COUNTRY_YF_SUFFIX[s.country]
-          : s.ticker);
+        const t = s.yf_ticker || (s.country && COUNTRY_YF_SUFFIX[s.country] ? s.ticker + COUNTRY_YF_SUFFIX[s.country] : s.ticker);
         return <MiniSparkline ticker={t} />;
+      }},
+      { id: "actions", header: "", enableSorting: false, cell: ({ row }) => <div onClick={(e) => e.stopPropagation()}><WatchlistButton ticker={row.original.ticker} name={row.original.name} /></div> },
+    ];
+    return [...fixed, ...optional, ...tail];
+  }, [visibleOptCols]);
+
+  const etfColumns = useMemo(() => {
+    const fmtPerfCell = (v) => v == null ? "—"
+      : <span className="font-mono" style={{ color: v >= 0 ? "#22c55e" : "#ef4444" }}>{v >= 0 ? "+" : ""}{Number(v).toFixed(2)}%</span>;
+    return [
+      { accessorKey: "ticker", header: "Ticker", cell: ({ getValue }) => <span className="font-mono font-semibold text-accent">{getValue()}</span> },
+      { accessorKey: "name",   header: "Nom",    cell: ({ getValue }) => <span className="truncate max-w-[180px] block text-sm" style={{ color: "#e8e8f0" }}>{getValue() || "—"}</span> },
+      { accessorKey: "country", header: "Domicile", cell: ({ getValue }) => <span className="text-sm">{getValue() || "—"}</span> },
+      { accessorKey: "market",  header: "Marché",   cell: ({ getValue }) => <span className="text-sm">{getValue() || "—"}</span> },
+      { accessorKey: "asset_class", header: "Asset Class", cell: ({ getValue }) => <span className="text-xs truncate max-w-[120px] block">{getValue() || "—"}</span> },
+      { accessorKey: "category",    header: "Catégorie", cell: ({ getValue }) => <span className="text-xs truncate max-w-[140px] block">{getValue() || "—"}</span> },
+      { accessorKey: "focus",       header: "Focus",     cell: ({ getValue }) => <span className="text-xs truncate max-w-[120px] block">{getValue() || "—"}</span> },
+      { accessorKey: "niche",       header: "Niche",     cell: ({ getValue }) => <span className="text-xs truncate max-w-[120px] block">{getValue() || "—"}</span> },
+      { accessorKey: "price",        header: "Prix",   cell: ({ getValue }) => <span className="font-mono">{fmtPrice(getValue())}</span> },
+      { accessorKey: "change_pct",   header: "Var. J", cell: ({ getValue }) => { const v = getValue(); return <span className="font-mono" style={{ color: v == null ? "#8888aa" : v >= 0 ? "#22c55e" : "#ef4444" }}>{fmtPct(v)}</span>; } },
+      { accessorKey: "rsi",        header: "RSI",  cell: ({ getValue }) => <RSIBadge value={getValue()} /> },
+      { accessorKey: "above_ma200", header: "MA200", cell: ({ getValue }) => <MA200Badge above={getValue()} /> },
+      {
+        id: "pea", header: "PEA", enableSorting: false,
+        cell: ({ row }) => <PEABadge eligible={row.original.pea_eligible} confidence={row.original.pea_confidence} reason={row.original.pea_reason} />,
       },
-    },
-    {
-      id: "actions",
-      header: "",
-      enableSorting: false,
-      cell: ({ row }) => (
-        <div onClick={(e) => e.stopPropagation()}>
-          <WatchlistButton ticker={row.original.ticker} name={row.original.name} />
-        </div>
-      ),
-    },
-  ], []);
+      {
+        id: "etf-actions", header: "", enableSorting: false,
+        cell: ({ row }) => <div onClick={(e) => e.stopPropagation()}><WatchlistButton ticker={row.original.ticker} name={row.original.name} /></div>,
+      },
+    ];
+  }, []);
+
+  const columns = assetType === "stock" ? stockColumns : etfColumns;
 
   const table = useReactTable({
     data: screenerResults,
@@ -1052,8 +1247,25 @@ export default function Screener() {
 
   return (
     <div className="flex flex-col gap-4">
-      {/* Filter bar — au-dessus du tableau, pleine largeur */}
-      <FilterBar filters={filters} onChange={setFilters} onApply={handleApply} onReset={handleReset} count={screenerCount} loading={screenerLoading} />
+      {/* Toggle Actions / ETF */}
+      <div className="flex rounded-lg border border-subtle overflow-hidden self-start">
+        {[["stock", "Actions"], ["etf", "ETF"]].map(([type, lbl]) => (
+          <button key={type}
+            onClick={() => { setAssetType(type); clearScreenerResults(); }}
+            className="px-5 py-2 text-sm font-semibold transition-all"
+            style={{ background: assetType === type ? "#4f7fff" : "#12121a",
+              color: assetType === type ? "#fff" : "#8888aa" }}>
+            {lbl}
+          </button>
+        ))}
+      </div>
+
+      {/* Filter bar conditionnel */}
+      {assetType === "stock" ? (
+        <StockFilterBar filters={stockFilters} onChange={setStockFilters} onApply={handleApply} onReset={handleReset} count={screenerCount} loading={screenerLoading} />
+      ) : (
+        <EtfFilterBar filters={etfFilters} onChange={setEtfFilters} taxonomy={etfTaxonomy} onApply={handleApply} onReset={handleReset} count={screenerCount} loading={screenerLoading} />
+      )}
 
       {/* Table — pleine largeur */}
       <div className="flex flex-col gap-4 min-w-0">
@@ -1065,6 +1277,9 @@ export default function Screener() {
               style={{ background: "#12121a", color: "#e8e8f0" }}
               onChange={(e) => debouncedSearch(e.target.value)} />
           </div>
+          {assetType === "stock" && (
+            <ColumnToggle optCols={OPT_COL_LIST} visible={visibleOptCols} onToggle={toggleOptCol} />
+          )}
           <button onClick={exportCSV}
             className="flex items-center gap-2 px-3 py-2 rounded-lg border border-subtle text-sm text-muted hover:text-dark-text transition-colors">
             <Download size={15} /> Export CSV

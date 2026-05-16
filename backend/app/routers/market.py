@@ -240,3 +240,18 @@ async def sector_performance():
 
     _cache.set(cache_key, result, expire=900)
     return result
+
+
+@router.get("/sector-medians")
+async def sector_medians(sector: str, market: str = "america"):
+    return fetcher.get_sector_medians(sector, market)
+
+
+@router.get("/piotroski/{ticker}")
+async def piotroski(ticker: str):
+    return fetcher.get_piotroski_data(ticker.upper())
+
+
+@router.get("/analyst/{ticker}")
+async def analyst(ticker: str):
+    return fetcher.get_analyst_data(ticker.upper())

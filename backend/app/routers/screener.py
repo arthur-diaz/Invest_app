@@ -4,6 +4,63 @@ from typing import Optional
 router = APIRouter(prefix="/screener", tags=["screener"])
 
 
+@router.get("/etf-taxonomy")
+async def etf_taxonomy():
+    from ..services.fetcher import fetcher
+    return fetcher.get_etf_taxonomy()
+
+
+@router.get("/etf")
+async def screen_etf(
+    country: Optional[str] = None,
+    asset_class: Optional[str] = None,
+    category: Optional[str] = None,
+    focus: Optional[str] = None,
+    niche: Optional[str] = None,
+    total_assets_min: Optional[float] = None,
+    total_assets_max: Optional[float] = None,
+    dividend_yield_min: Optional[float] = None,
+    rsi_min: Optional[float] = None,
+    rsi_max: Optional[float] = None,
+    above_ma200: Optional[bool] = None,
+    pea_eligible: Optional[bool] = None,
+    sort_by: str = "total_assets",
+    sort_order: str = "desc",
+):
+    from ..services.fetcher import fetcher
+
+    filters = {
+        "country":           country,
+        "asset_class":       asset_class,
+        "category":          category,
+        "focus":             focus,
+        "niche":             niche,
+        "total_assets_min":  total_assets_min,
+        "total_assets_max":  total_assets_max,
+        "dividend_yield_min": dividend_yield_min,
+        "rsi_min":           rsi_min,
+        "rsi_max":           rsi_max,
+        "above_ma200":       above_ma200,
+    }
+    filters = {k: v for k, v in filters.items() if v is not None}
+
+    results = fetcher.screen_etfs(filters)
+
+    if pea_eligible is True:
+        results = [r for r in results if r.get("pea_eligible") is True]
+
+    reverse = sort_order == "desc"
+    key_map = {
+        "total_assets": "total_assets", "price": "price",
+        "dividend_yield": "dividend_yield", "rsi": "rsi",
+        "change": "change_pct", "perf_1m": "perf_1m", "perf_1y": "perf_1y",
+    }
+    sort_key = key_map.get(sort_by, "total_assets")
+    results.sort(key=lambda x: (x.get(sort_key) or 0), reverse=reverse)
+
+    return {"count": len(results), "results": results}
+
+
 @router.get("")
 async def screen(
     country: Optional[str] = None,
