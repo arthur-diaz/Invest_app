@@ -1,11 +1,13 @@
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
-import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from "recharts";
-import { X, Plus, Check } from "lucide-react";
+import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, ResponsiveContainer } from "recharts";
+import { X, Plus, Check, Star, AlertCircle, TrendingUp, TrendingDown } from "lucide-react";
 import {
-  getHistory, getFundamentals, getTechnical, createTransaction,
-  getSectorMedians, getPiotroski, getAnalystData,
+  getHistory, createTransaction,
+  getPiotroski, getAnalystData, getTAAnalysis,
+  getWatchlistGroups, addItemToGroup, createWatchlistGroup,
 } from "../../api/client.js";
+import ReturnMatrix from "./ReturnMatrix.jsx";
 
 /* ── Formatters ──────────────────────────────────────────────────────────── */
 const fmtP   = (v) => v == null ? "—" : Number(v).toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -21,23 +23,15 @@ const fmtBig = (v) => {
 const fmtN = (v, d = 2) => v == null ? "—" : Number(v).toFixed(d);
 
 const PERIODS = [
-  { label: "1S", period: "5d",  interval: "1d" },
-  { label: "1M", period: "1mo", interval: "1d" },
-  { label: "3M", period: "3mo", interval: "1d" },
-  { label: "6M", period: "6mo", interval: "1d" },
-  { label: "1A", period: "1y",  interval: "1d" },
-  { label: "5A", period: "5y",  interval: "1wk" },
+  { label: "1S",  period: "5d",  interval: "1d" },
+  { label: "1M",  period: "1mo", interval: "1d" },
+  { label: "3M",  period: "3mo", interval: "1d" },
+  { label: "6M",  period: "6mo", interval: "1d" },
+  { label: "1A",  period: "1y",  interval: "1d" },
+  { label: "5A",  period: "5y",  interval: "1wk" },
+  { label: "Max", period: "max", interval: "1wk" },
 ];
 
-const COUNTRY_TO_MARKET = {
-  "France": "france", "United States": "america", "Germany": "germany",
-  "United Kingdom": "uk", "Netherlands": "netherlands", "Switzerland": "switzerland",
-  "Japan": "japan", "Spain": "spain", "Italy": "italy", "Canada": "canada",
-  "Belgium": "belgium", "Portugal": "portugal", "Sweden": "sweden",
-  "Norway": "norway", "Denmark": "denmark", "Australia": "australia",
-  "Hong Kong": "hongkong", "Mainland China": "china", "India": "india",
-  "South Korea": "korea", "Singapore": "singapore",
-};
 const COUNTRY_YF_SUFFIX = {
   "France": ".PA", "Germany": ".DE", "United Kingdom": ".L",
   "Netherlands": ".AS", "Belgium": ".BR", "Portugal": ".LS",
@@ -56,150 +50,150 @@ function resolveApiTicker(stock) {
   return stock.ticker;
 }
 
-/* ── Score helpers ───────────────────────────────────────────────────────── */
-const scoreColor = (s) => s == null ? "#8888aa" : s >= 7 ? "#22c55e" : s >= 5 ? "#f97316" : "#ef4444";
-const scoreBg    = (s) => s == null ? "rgba(136,136,170,0.08)" : s >= 7 ? "rgba(34,197,94,0.1)" : s >= 5 ? "rgba(249,115,22,0.1)" : "rgba(239,68,68,0.1)";
+/* ── Shared visual tokens ───────────────────────────────────────────────── */
+const C = {
+  pos: "#22c55e", neg: "#ef4444", warn: "#f97316", neutral: "#8888aa", accent: "#4f7fff",
+  card: "#12121a", cardSub: "#0d0d15", border: "#2a2a3d", borderSub: "#1e1e2e",
+  text: "#e8e8f0", textMuted: "#8888aa",
+};
+const upColor = (v) => v == null ? C.textMuted : v >= 0 ? C.pos : C.neg;
 
-function calcQualityScore(s, fund) {
-  const roe = s?.roe ?? (fund?.roe != null ? fund.roe * 100 : null);
-  const roa = s?.roa ?? (fund?.roa != null ? fund.roa * 100 : null);
-  const nm  = s?.net_margin ?? (fund?.net_margin != null ? fund.net_margin * 100 : null);
-  if (roe == null && roa == null && nm == null) return null;
-  let pts = 0, max = 0;
-  if (roe != null) { max += 3; pts += roe > 15 ? 3 : roe > 10 ? 2 : roe > 5 ? 1 : 0; }
-  if (roa != null) { max += 3; pts += roa > 5  ? 3 : roa > 3  ? 2 : roa > 1  ? 1 : 0; }
-  if (nm  != null) { max += 4; pts += nm  > 10 ? 4 : nm  > 5  ? 3 : nm  > 2  ? 1 : 0; }
-  return max > 0 ? Math.round((pts / max) * 10) : null;
-}
-function calcMomentumScore(s) {
-  const rsi = s?.rsi, above = s?.above_ma200, macd = s?.macd, ms = s?.macd_signal_line;
-  if (rsi == null && above == null) return null;
-  let pts = 0;
-  if (rsi != null)   pts += (rsi >= 40 && rsi <= 70) ? 4 : (rsi >= 30 && rsi <= 80) ? 2 : 0;
-  if (above != null) pts += above ? 3 : 0;
-  if (macd != null && ms != null) pts += macd > ms ? 3 : macd === ms ? 1 : 0;
-  return Math.min(10, Math.round(pts));
-}
-function calcValuationScore(s, medians) {
-  if (!medians || !Object.keys(medians).length) return null;
-  const rate = (v, med) => { if (v == null || med == null || med <= 0) return null; return v <= med ? 10 : v <= med * 1.3 ? 6 : 2; };
-  const scores = [rate(s?.pe_ratio, medians.pe_median), rate(s?.pb_ratio, medians.pb_median), rate(s?.ev_ebitda, medians.ev_ebitda_median)].filter((x) => x != null);
-  return scores.length ? Math.round(scores.reduce((a, b) => a + b, 0) / scores.length) : null;
-}
-function calcPioScore(criteria) {
-  const vals = Object.values(criteria).filter((v) => v !== null);
-  return vals.length ? Math.round((vals.filter(Boolean).length / 9) * 10) : null;
+/* ── Section ─────────────────────────────────────────────────────────────── */
+function Section({ title, action, children, sub }) {
+  return (
+    <div style={{ borderRadius: 12, border: `1px solid ${C.border}`, background: C.card, padding: 16, display: "flex", flexDirection: "column", gap: 12 }}>
+      {(title || action) && (
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
+          <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+            {title && <div style={{ fontSize: 11, fontWeight: 700, color: C.textMuted, textTransform: "uppercase", letterSpacing: "0.08em" }}>{title}</div>}
+            {sub && <div style={{ fontSize: 11, color: C.textMuted }}>{sub}</div>}
+          </div>
+          {action}
+        </div>
+      )}
+      {children}
+    </div>
+  );
 }
 
-function getMomentumSummary(rsi, close, sma200, macd, macdSignal, weekLow, weekHigh, above) {
-  if (close == null) return null;
-  const pos = weekLow != null && weekHigh != null && weekHigh > weekLow ? (close - weekLow) / (weekHigh - weekLow) : null;
-  const trending = sma200 != null ? close > sma200 : above;
-  const macdBull = macd != null && macdSignal != null ? macd > macdSignal : null;
-  const r = rsi != null ? Number(rsi) : null;
-  if (trending === true  && macdBull === true  && r != null && r > 40 && r < 70)
-    return { text: "Signal haussier — tendance solide, momentum positif", color: "#22c55e" };
-  if (trending === false && macdBull === false && r != null && r < 40)
-    return { text: "Signal baissier — tendance faible, momentum négatif", color: "#ef4444" };
-  if (trending === true  && macdBull === false)
-    return { text: "Signal mixte — tendance long terme positive mais momentum court terme négatif", color: "#f97316" };
-  if (trending === false && macdBull === true)
-    return { text: "Signal mixte — tendance long terme négative mais momentum court terme positif", color: "#f97316" };
-  if (pos != null && pos < 0.2) return { text: "Prix proche du plus bas annuel — zone de vigilance", color: "#f97316" };
-  if (pos != null && pos > 0.8) return { text: "Prix proche du plus haut annuel — zone de résistance", color: "#f97316" };
-  return { text: "Signal neutre — pas de direction claire", color: "#8888aa" };
+function Row({ label, value, valueColor }) {
+  return (
+    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", padding: "5px 0", fontSize: 13, borderTop: `1px solid ${C.borderSub}` }}>
+      <span style={{ color: C.textMuted }}>{label}</span>
+      <span style={{ fontFamily: "monospace", color: valueColor || C.text }}>{value ?? "—"}</span>
+    </div>
+  );
 }
 
-/* ── Section title ───────────────────────────────────────────────────────── */
-const SectionTitle = ({ children }) => (
-  <div style={{ fontSize: 13, fontWeight: 600, color: "#e8e8f0", marginBottom: 4 }}>{children}</div>
-);
+function KpiTile({ label, value, sublabel, color }) {
+  return (
+    <div style={{ padding: "10px 12px", borderRadius: 10, background: C.cardSub, border: `1px solid ${C.border}`, minWidth: 0, display: "flex", flexDirection: "column", gap: 4 }}>
+      <div style={{ fontSize: 10, color: C.textMuted, textTransform: "uppercase", letterSpacing: "0.06em" }}>{label}</div>
+      <div style={{ fontFamily: "monospace", fontWeight: 700, fontSize: 15, color: color || C.text }}>{value ?? "—"}</div>
+      {sublabel && <div style={{ fontSize: 10, color: C.textMuted }}>{sublabel}</div>}
+    </div>
+  );
+}
 
-/* ── Sub-components ──────────────────────────────────────────────────────── */
+function Badge({ children, color, title }) {
+  return (
+    <span title={title} style={{
+      display: "inline-flex", alignItems: "center", gap: 4,
+      fontSize: 11, padding: "3px 10px", borderRadius: 999,
+      fontFamily: "monospace", fontWeight: 600, lineHeight: 1.5,
+      background: `${color}1a`, color, border: `1px solid ${color}44`,
+    }}>{children}</span>
+  );
+}
+
 function Skel({ h = 20 }) {
   return <div style={{ height: h, borderRadius: 6, background: "#1e293b", animation: "pulse 1.5s ease-in-out infinite" }} />;
 }
 
-function MA200Badge({ above }) {
-  if (above == null) return null;
-  return (
-    <span style={{ fontSize: 11, padding: "2px 8px", borderRadius: 999, fontFamily: "monospace", background: above ? "rgba(34,197,94,0.15)" : "rgba(239,68,68,0.15)", color: above ? "#22c55e" : "#ef4444" }}>
-      {above ? "↑ MA200" : "↓ MA200"}
-    </span>
-  );
-}
+/* ── Watchlist popover ───────────────────────────────────────────────────── */
+function WatchlistButton({ ticker, name }) {
+  const [open, setOpen]       = useState(false);
+  const [groups, setGroups]   = useState([]);
+  const [newName, setNewName] = useState("");
+  const [added, setAdded]     = useState({});
+  const [creating, setCreating] = useState(false);
+  const ref = useRef(null);
 
-function RSISemiCircle({ value }) {
-  const v = value == null ? 50 : Math.min(Math.max(Number(value), 0), 100);
-  const color = v > 70 ? "#ef4444" : v < 30 ? "#22c55e" : "#4f7fff";
-  const label = v > 70 ? "Suracheté" : v < 30 ? "Survendu" : "Neutre";
-  const cx = 80, cy = 75, r = 58;
-  const pt = (pct) => { const a = Math.PI * (1 - pct / 100); return [cx + r * Math.cos(a), cy - r * Math.sin(a)]; };
-  const [nx, ny] = pt(v);
-  const [x30, y30] = pt(30);
-  const [x70, y70] = pt(70);
+  useEffect(() => {
+    if (!open) return;
+    const h = (e) => { if (ref.current && !ref.current.contains(e.target)) setOpen(false); };
+    document.addEventListener("mousedown", h);
+    return () => document.removeEventListener("mousedown", h);
+  }, [open]);
+
+  useEffect(() => {
+    if (open) getWatchlistGroups().then(setGroups).catch(() => setGroups([]));
+  }, [open]);
+
+  const handleAdd = async (groupId) => {
+    try {
+      await addItemToGroup(groupId, { ticker, name: name || ticker });
+      setAdded((s) => ({ ...s, [groupId]: "ok" }));
+    } catch (e) {
+      setAdded((s) => ({ ...s, [groupId]: e?.response?.status === 409 ? "exists" : "err" }));
+    }
+  };
+  const handleCreate = async () => {
+    if (!newName.trim() || creating) return;
+    setCreating(true);
+    try {
+      const g = await createWatchlistGroup(newName.trim());
+      await addItemToGroup(g.id, { ticker, name: name || ticker });
+      setGroups((prev) => [...prev, { ...g, count: 1 }]);
+      setAdded((s) => ({ ...s, [g.id]: "ok" }));
+      setNewName("");
+    } catch (e) { console.error(e); }
+    finally { setCreating(false); }
+  };
+
   return (
-    <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 4 }}>
-      <svg width="160" height="90" viewBox="0 0 160 90">
-        <path d={`M ${cx-r} ${cy} A ${r} ${r} 0 0 1 ${cx+r} ${cy}`} fill="none" stroke="#2a2a3d" strokeWidth="14" strokeLinecap="round" />
-        <path d={`M ${cx-r} ${cy} A ${r} ${r} 0 0 1 ${x30} ${y30}`} fill="none" stroke="rgba(34,197,94,0.3)" strokeWidth="14" strokeLinecap="round" />
-        <path d={`M ${x70} ${y70} A ${r} ${r} 0 0 1 ${cx+r} ${cy}`} fill="none" stroke="rgba(239,68,68,0.3)" strokeWidth="14" strokeLinecap="round" />
-        <line x1={cx} y1={cy} x2={nx} y2={ny} stroke={color} strokeWidth="2.5" strokeLinecap="round" />
-        <circle cx={cx} cy={cy} r="5" fill={color} />
-        <text x={cx} y={cy+14} textAnchor="middle" fill={color} fontSize="15" fontWeight="700" fontFamily="monospace">
-          {value == null ? "—" : v.toFixed(0)}
-        </text>
-      </svg>
-      <span style={{ fontSize: 12, fontWeight: 500, color }}>{label}</span>
+    <div style={{ position: "relative" }} ref={ref}>
+      <button onClick={() => setOpen((v) => !v)} title="Ajouter à une watchlist"
+        style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", padding: 8, borderRadius: 8, border: `1px solid ${C.border}`, background: "transparent", color: C.textMuted, cursor: "pointer" }}>
+        <Star size={14} />
+      </button>
+      {open && (
+        <div onClick={(e) => e.stopPropagation()} style={{ position: "absolute", right: 0, top: 36, zIndex: 50, width: 240, background: "#1a1a26", border: `1px solid ${C.border}`, borderRadius: 12, boxShadow: "0 8px 32px rgba(0,0,0,0.5)" }}>
+          <div style={{ padding: "8px 12px", fontSize: 11, color: C.textMuted, borderBottom: `1px solid ${C.border}` }}>
+            Ajouter à une watchlist
+          </div>
+          <div style={{ padding: 4, maxHeight: 200, overflowY: "auto" }}>
+            {groups.length === 0
+              ? <div style={{ padding: "12px", fontSize: 12, color: C.textMuted, textAlign: "center" }}>Aucune watchlist existante</div>
+              : groups.map((g) => {
+                  const st = added[g.id];
+                  return (
+                    <button key={g.id} onClick={() => handleAdd(g.id)} disabled={st === "ok" || st === "exists"}
+                      style={{ width: "100%", display: "flex", alignItems: "center", justifyContent: "space-between", padding: "8px 12px", fontSize: 13, color: C.text, background: "transparent", border: "none", cursor: "pointer", opacity: st === "exists" ? 0.6 : 1 }}>
+                      <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                        <Star size={11} color={C.accent} /> <span>{g.name}</span>
+                      </span>
+                      {st === "ok"     && <Check size={12} color={C.pos} />}
+                      {st === "exists" && <span style={{ fontSize: 10, color: C.warn }}>Déjà présent</span>}
+                      {st === "err"    && <AlertCircle size={12} color={C.neg} />}
+                    </button>
+                  );
+                })}
+          </div>
+          <div style={{ padding: "8px", borderTop: `1px solid ${C.border}`, display: "flex", gap: 6 }}>
+            <input value={newName} onChange={(e) => setNewName(e.target.value)} onKeyDown={(e) => e.key === "Enter" && handleCreate()}
+              placeholder="Nouvelle watchlist…"
+              style={{ flex: 1, padding: "5px 8px", fontSize: 12, background: "#12121a", color: C.text, border: `1px solid ${C.border}`, borderRadius: 8, outline: "none" }} />
+            <button onClick={handleCreate} disabled={!newName.trim() || creating}
+              style={{ padding: "5px 10px", borderRadius: 8, background: C.accent, color: "#fff", fontSize: 12, fontWeight: 600, border: "none", cursor: "pointer", opacity: !newName.trim() ? 0.4 : 1 }}>+</button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
 
-function Range52Week({ low, high, current }) {
-  if (low == null || high == null || current == null || high <= low) return null;
-  const pct = Math.min(Math.max((current - low) / (high - low), 0), 1);
-  const color = pct >= 0.5 ? "#22c55e" : "#ef4444";
-  return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-      <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, color: "#8888aa" }}>
-        <span>{fmtP(low)}</span><span style={{ color: "#e8e8f0", fontWeight: 500 }}>Plage 52 sem.</span><span>{fmtP(high)}</span>
-      </div>
-      <div style={{ position: "relative", height: 8, borderRadius: 4, background: "#2a2a3d" }}>
-        <div style={{ position: "absolute", inset: "0 auto 0 0", width: `${pct * 100}%`, borderRadius: 4, background: color }} />
-        <div style={{ position: "absolute", top: "50%", left: `${pct * 100}%`, transform: "translate(-50%,-50%)", width: 12, height: 12, borderRadius: "50%", background: color, border: "2px solid #fff" }} />
-      </div>
-    </div>
-  );
-}
-
-function MarginBar({ label, value, thresholds }) {
-  if (value == null) return null;
-  const v = Number(value);
-  const [t1, t2] = thresholds;
-  const color = v > t2 ? "#22c55e" : v > t1 ? "#f97316" : "#ef4444";
-  return (
-    <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-      <span style={{ fontSize: 12, color: "#8888aa", width: 160, flexShrink: 0 }}>{label}</span>
-      <div style={{ flex: 1, position: "relative", height: 8, borderRadius: 4, background: "#2a2a3d" }}>
-        <div style={{ position: "absolute", inset: "0 auto 0 0", width: `${Math.min(Math.max(v, 0), 100)}%`, borderRadius: 4, background: color }} />
-      </div>
-      <span style={{ fontSize: 12, fontFamily: "monospace", width: 48, textAlign: "right", color }}>{v.toFixed(1)}%</span>
-    </div>
-  );
-}
-
-function MiniSpark({ data, color }) {
-  const pts = (data || []).map((v, i) => ({ i, v })).filter((d) => d.v != null);
-  if (pts.length < 2) return <div style={{ height: 40, width: 64, background: "#1e293b", borderRadius: 4 }} />;
-  return (
-    <ResponsiveContainer width={64} height={40}>
-      <LineChart data={pts} margin={{ top: 2, right: 2, left: 2, bottom: 2 }}>
-        <Line type="monotone" dataKey="v" stroke={color} dot={false} strokeWidth={1.5} />
-      </LineChart>
-    </ResponsiveContainer>
-  );
-}
-
+/* ── Quick add to portfolio ──────────────────────────────────────────────── */
 function QuickAddForm({ ticker, name, currentPrice, onClose }) {
   const [qty, setQty]     = useState("");
   const [price, setPrice] = useState(currentPrice ? String(Number(currentPrice).toFixed(2)) : "");
@@ -215,25 +209,25 @@ function QuickAddForm({ ticker, name, currentPrice, onClose }) {
     } catch (e) { setErr(e?.response?.data?.detail || "Erreur"); }
     finally { setL(false); }
   };
-  if (done) return <div style={{ color: "#22c55e", display: "flex", alignItems: "center", gap: 8, fontSize: 14 }}><Check size={16} /> Position ajoutée !</div>;
+  if (done) return <div style={{ color: C.pos, display: "flex", alignItems: "center", gap: 8, fontSize: 14 }}><Check size={16} /> Position ajoutée !</div>;
   return (
-    <div style={{ background: "#1a1a26", border: "1px solid #2a2a3d", borderRadius: 12, padding: 16, display: "flex", flexDirection: "column", gap: 12 }}>
+    <div style={{ background: "#1a1a26", border: `1px solid ${C.border}`, borderRadius: 12, padding: 16, display: "flex", flexDirection: "column", gap: 12 }}>
       <div style={{ fontSize: 14, fontWeight: 600 }}>Ajouter au portefeuille</div>
-      {err && <div style={{ fontSize: 12, color: "#ef4444" }}>{err}</div>}
+      {err && <div style={{ fontSize: 12, color: C.neg }}>{err}</div>}
       <div style={{ display: "flex", gap: 8 }}>
         {[["Quantité", qty, setQty, "10"], ["Prix d'achat", price, setPrice, ""]].map(([lbl, val, setter, ph]) => (
           <div key={lbl} style={{ flex: 1 }}>
-            <label style={{ fontSize: 11, color: "#8888aa", display: "block", marginBottom: 4 }}>{lbl}</label>
+            <label style={{ fontSize: 11, color: C.textMuted, display: "block", marginBottom: 4 }}>{lbl}</label>
             <input type="number" min="0" step="any" value={val} onChange={(e) => setter(e.target.value)} placeholder={ph}
-              style={{ width: "100%", padding: "6px 10px", background: "#12121a", border: "1px solid #2a2a3d", borderRadius: 8, color: "#e8e8f0", fontFamily: "monospace", fontSize: 13, boxSizing: "border-box" }} />
+              style={{ width: "100%", padding: "6px 10px", background: "#12121a", border: `1px solid ${C.border}`, borderRadius: 8, color: C.text, fontFamily: "monospace", fontSize: 13, boxSizing: "border-box" }} />
           </div>
         ))}
       </div>
       <div style={{ display: "flex", gap: 8 }}>
-        <button onClick={submit} disabled={loading} style={{ flex: 1, padding: 8, borderRadius: 8, background: "#4f7fff", color: "#fff", fontWeight: 600, fontSize: 14, border: "none", cursor: "pointer" }}>
+        <button onClick={submit} disabled={loading} style={{ flex: 1, padding: 8, borderRadius: 8, background: C.accent, color: "#fff", fontWeight: 600, fontSize: 14, border: "none", cursor: "pointer" }}>
           {loading ? "Ajout…" : "Confirmer"}
         </button>
-        <button onClick={onClose} style={{ padding: "8px 12px", borderRadius: 8, border: "1px solid #2a2a3d", background: "transparent", color: "#8888aa", cursor: "pointer" }}>
+        <button onClick={onClose} style={{ padding: "8px 12px", borderRadius: 8, border: `1px solid ${C.border}`, background: "transparent", color: C.textMuted, cursor: "pointer" }}>
           Annuler
         </button>
       </div>
@@ -241,29 +235,31 @@ function QuickAddForm({ ticker, name, currentPrice, onClose }) {
   );
 }
 
+/* ── Chart tooltip ───────────────────────────────────────────────────────── */
 function ChartTooltip({ active, payload, label }) {
   if (!active || !payload?.length) return null;
   return (
-    <div style={{ background: "#1a1a26", border: "1px solid #2a2a3d", borderRadius: 8, padding: "6px 10px" }}>
-      <div style={{ fontSize: 11, color: "#8888aa", marginBottom: 2 }}>{label}</div>
+    <div style={{ background: "#1a1a26", border: `1px solid ${C.border}`, borderRadius: 8, padding: "6px 10px" }}>
+      <div style={{ fontSize: 11, color: C.textMuted, marginBottom: 2 }}>{label}</div>
       <div style={{ fontFamily: "monospace", fontWeight: 600 }}>{fmtP(payload[0]?.value)}</div>
     </div>
   );
 }
 
+/* ── Analyst bloc (recommandations + objectif de cours) ──────────────────── */
 function AnalystBloc({ data, loading, currentPrice }) {
   if (loading) return <Skel h={120} />;
   const rec   = data?.recommendations;
   const total = rec ? Object.values(rec).reduce((a, b) => a + b, 0) : 0;
   const { target_mean, target_low, target_high, n_analysts } = data || {};
   if (!total && target_low == null)
-    return <p style={{ fontSize: 13, color: "#8888aa", fontStyle: "italic" }}>Données analystes non disponibles pour cette action</p>;
+    return <p style={{ fontSize: 13, color: C.textMuted, fontStyle: "italic", margin: 0 }}>Données analystes non disponibles pour cette action</p>;
 
   const bars = [
     { key: "strongBuy",  label: "Achat fort", color: "#16a34a" },
-    { key: "buy",        label: "Achat",       color: "#22c55e" },
-    { key: "hold",       label: "Neutre",      color: "#8888aa" },
-    { key: "sell",       label: "Vente",       color: "#ef4444" },
+    { key: "buy",        label: "Achat",       color: C.pos },
+    { key: "hold",       label: "Neutre",      color: C.textMuted },
+    { key: "sell",       label: "Vente",       color: C.neg },
     { key: "strongSell", label: "Vente f.",    color: "#b91c1c" },
   ];
   const maxCount = total > 0 ? Math.max(...bars.map(({ key }) => rec?.[key] || 0), 1) : 1;
@@ -275,7 +271,7 @@ function AnalystBloc({ data, loading, currentPrice }) {
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-      {n_analysts != null && <div style={{ fontSize: 12, color: "#8888aa" }}>{n_analysts} analyste{n_analysts > 1 ? "s" : ""}</div>}
+      {n_analysts != null && <div style={{ fontSize: 12, color: C.textMuted }}>{n_analysts} analyste{n_analysts > 1 ? "s" : ""}</div>}
       {total > 0 && (
         <div style={{ display: "flex", gap: 8, alignItems: "flex-end", height: 80 }}>
           {bars.map(({ key, label, color }) => {
@@ -287,28 +283,28 @@ function AnalystBloc({ data, loading, currentPrice }) {
                 <div style={{ width: "100%", display: "flex", alignItems: "flex-end", height: 56 }}>
                   <div style={{ width: "100%", height: Math.max(barH, 2), background: color, borderRadius: "3px 3px 0 0" }} />
                 </div>
-                <span style={{ fontSize: 10, color: "#8888aa", textAlign: "center", lineHeight: 1.2 }}>{label}</span>
+                <span style={{ fontSize: 10, color: C.textMuted, textAlign: "center", lineHeight: 1.2 }}>{label}</span>
               </div>
             );
           })}
         </div>
       )}
       {target_low != null && target_high != null && (
-        <div style={{ display: "flex", flexDirection: "column", gap: 8, paddingTop: 12, borderTop: "1px solid #2a2a3d" }}>
-          <div style={{ fontSize: 12, color: "#8888aa", fontWeight: 500 }}>Objectif de cours</div>
+        <div style={{ display: "flex", flexDirection: "column", gap: 8, paddingTop: 12, borderTop: `1px solid ${C.border}` }}>
+          <div style={{ fontSize: 12, color: C.textMuted, fontWeight: 500 }}>Objectif de cours</div>
           <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12 }}>
-            <span style={{ color: "#8888aa" }}>{fmtP(target_low)}</span>
-            <span style={{ fontFamily: "monospace", fontWeight: 600 }}>{fmtP(target_mean)} <span style={{ color: "#8888aa", fontWeight: 400 }}>(moyen)</span></span>
-            <span style={{ color: "#8888aa" }}>{fmtP(target_high)}</span>
+            <span style={{ color: C.textMuted }}>{fmtP(target_low)}</span>
+            <span style={{ fontFamily: "monospace", fontWeight: 600 }}>{fmtP(target_mean)} <span style={{ color: C.textMuted, fontWeight: 400 }}>(moyen)</span></span>
+            <span style={{ color: C.textMuted }}>{fmtP(target_high)}</span>
           </div>
-          <div style={{ position: "relative", height: 8, borderRadius: 4, background: "#2a2a3d" }}>
-            {meanPct != null && <div style={{ position: "absolute", top: "50%", left: `${meanPct * 100}%`, transform: "translate(-50%,-50%)", width: 4, height: 20, background: "#4f7fff", borderRadius: 2 }} />}
-            {pricePct != null && <div style={{ position: "absolute", top: "50%", left: `${pricePct * 100}%`, transform: "translate(-50%,-50%)", width: 12, height: 12, background: "#e8e8f0", border: "2px solid #8888aa", borderRadius: "50%" }} />}
+          <div style={{ position: "relative", height: 8, borderRadius: 4, background: C.border }}>
+            {meanPct != null && <div style={{ position: "absolute", top: "50%", left: `${meanPct * 100}%`, transform: "translate(-50%,-50%)", width: 4, height: 20, background: C.accent, borderRadius: 2 }} />}
+            {pricePct != null && <div style={{ position: "absolute", top: "50%", left: `${pricePct * 100}%`, transform: "translate(-50%,-50%)", width: 12, height: 12, background: C.text, border: `2px solid ${C.textMuted}`, borderRadius: "50%" }} />}
           </div>
           {potential != null && (
             <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12 }}>
-              <span style={{ color: "#8888aa" }}>Prix actuel : {fmtP(currentPrice)}</span>
-              <span style={{ fontFamily: "monospace", fontWeight: 600, color: potential >= 0 ? "#22c55e" : "#ef4444" }}>
+              <span style={{ color: C.textMuted }}>Prix actuel : {fmtP(currentPrice)}</span>
+              <span style={{ fontFamily: "monospace", fontWeight: 600, color: potential >= 0 ? C.pos : C.neg }}>
                 → {potential >= 0 ? "+" : ""}{potential.toFixed(1)}% potentiel
               </span>
             </div>
@@ -319,19 +315,49 @@ function AnalystBloc({ data, loading, currentPrice }) {
   );
 }
 
+/* ── Dividend bloc ──────────────────────────────────────────────────────── */
+function DividendBloc({ stock }) {
+  const y = stock?.dividend_yield;
+  const payout = stock?.payout_ratio;
+  if (y == null && payout == null) {
+    return <p style={{ fontSize: 13, color: C.textMuted, fontStyle: "italic", margin: 0 }}>
+      Aucun dividende référencé pour cette action
+    </p>;
+  }
+  return (
+    <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 8 }}>
+      <KpiTile label="Dividende (Yield)" value={y != null ? `${Number(y).toFixed(2)}%` : "—"}
+        color={y != null && y > 3 ? C.pos : C.text}
+        sublabel={y != null && y > 6 ? "Yield élevé — vérifier la soutenabilité" : null} />
+      <KpiTile label="Payout ratio" value={payout != null ? `${Number(payout).toFixed(1)}%` : "—"}
+        color={payout != null ? (payout > 80 ? C.warn : payout > 60 ? C.text : C.pos) : C.text} />
+      <KpiTile label="Éligibilité PEA" value={stock?.pea_eligible === true ? "Oui" : stock?.pea_eligible === false ? "Non" : "—"}
+        color={stock?.pea_eligible === true ? C.pos : C.text} />
+    </div>
+  );
+}
+
+/* ── TA recommendation badge ─────────────────────────────────────────────── */
+function TaBadge({ rec }) {
+  if (!rec) return null;
+  const color = rec.includes("STRONG_BUY") ? C.pos : rec.includes("BUY") ? "#86efac"
+    : rec.includes("STRONG_SELL") ? C.neg : rec.includes("SELL") ? "#fca5a5" : C.textMuted;
+  const label = rec === "STRONG_BUY" ? "Fort achat" : rec === "BUY" ? "Achat"
+    : rec === "STRONG_SELL" ? "Forte vente" : rec === "SELL" ? "Vente" : rec === "NEUTRAL" ? "Neutre" : rec;
+  return <Badge color={color}>{label}</Badge>;
+}
+
 /* ── Main Drawer ─────────────────────────────────────────────────────────── */
 export default function StockDetailDrawer({ stock, onClose, extraActions }) {
-  const [period,     setPeriod]   = useState(PERIODS[4]);
-  const [history,    setHistory]  = useState([]);
-  const [histLoading, setHL]      = useState(false);
-  const [fund,       setFund]     = useState(null);
-  const [tech,       setTech]     = useState(null);
-  const [pioData,    setPioData]  = useState(null);
-  const [pioLoading, setPioL]     = useState(true);
-  const [analyst,    setAnalyst]  = useState(null);
-  const [analLoading, setAnalL]   = useState(true);
-  const [medians,    setMedians]  = useState(null);
-  const [showAdd,    setShowAdd]  = useState(false);
+  const [period,      setPeriod]   = useState(PERIODS[4]);
+  const [history,     setHistory]  = useState([]);
+  const [histLoading, setHL]       = useState(false);
+  const [pioData,     setPioData]  = useState(null);
+  const [taData,      setTaData]   = useState(null);
+  const [taLoading,   setTaL]      = useState(true);
+  const [analystData, setAnalyst]  = useState(null);
+  const [anaLoading,  setAnaL]     = useState(true);
+  const [showAdd,     setShowAdd]  = useState(false);
 
   const apiTicker = resolveApiTicker(stock);
 
@@ -351,298 +377,270 @@ export default function StockDetailDrawer({ stock, onClose, extraActions }) {
 
   useEffect(() => {
     if (!stock) return;
-    setFund(null); setTech(null); setPioData(null); setPioL(true); setAnalyst(null); setAnalL(true); setMedians(null);
-    getFundamentals(apiTicker).then(setFund).catch(() => {});
-    getTechnical(apiTicker, "1y").then(setTech).catch(() => {});
-    getPiotroski(apiTicker).then(setPioData).catch(() => {}).finally(() => setPioL(false));
-    getAnalystData(apiTicker).then(setAnalyst).catch(() => {}).finally(() => setAnalL(false));
-    const sector = stock.sector;
-    const market = COUNTRY_TO_MARKET[stock.country] || "america";
-    if (sector) getSectorMedians(sector, market).then(setMedians).catch(() => {});
+    setPioData(null); setTaData(null); setTaL(true); setAnalyst(null); setAnaL(true);
+    getPiotroski(apiTicker).then(setPioData).catch(() => {});
+    const rawTicker = stock.display_ticker || stock.ticker || apiTicker;
+    getTAAnalysis(rawTicker, stock.exchange || "", stock.country || "")
+      .then(setTaData).catch(() => {}).finally(() => setTaL(false));
+    getAnalystData(apiTicker).then(setAnalyst).catch(() => {}).finally(() => setAnaL(false));
   }, [apiTicker]);
 
   if (!stock) return null;
 
   const s          = stock;
-  const signals    = tech?.signals || {};
   const lastClose  = history.at(-1)?.close;
   const firstClose = history[0]?.close;
   const chartPnl   = firstClose && lastClose ? ((lastClose - firstClose) / firstClose) * 100 : null;
-  const chartColor = chartPnl == null || chartPnl >= 0 ? "#22c55e" : "#ef4444";
-  const rsi        = s.rsi ?? tech?.data?.at(-1)?.RSI_14;
-  const trends     = pioData?.financial_trends;
-  const n1         = pioData?.n1 || {};
+  const chartColor = chartPnl == null || chartPnl >= 0 ? C.pos : C.neg;
+  const upside = s.price_target && s.price ? ((s.price_target - s.price) / s.price * 100) : null;
 
-  const qualScore = calcQualityScore(s, fund);
-  const momScore  = calcMomentumScore(s);
-  const valScore  = calcValuationScore(s, medians);
-  const criteria  = {
-    c1: s.roa != null ? s.roa > 0 : null,
-    c2: s.free_cash_flow != null ? s.free_cash_flow > 0 : null,
-    c3: s.free_cash_flow != null && s.net_income != null ? s.free_cash_flow > s.net_income : null,
-    c4: s.roa != null && n1.roa != null ? s.roa > n1.roa : null,
-    c5: s.total_debt != null && s.total_assets != null && n1.debt_ratio != null ? (s.total_debt / s.total_assets) < n1.debt_ratio : null,
-    c6: s.current_ratio != null && n1.current_ratio != null ? s.current_ratio > n1.current_ratio : null,
-    c7: n1.shares != null ? true : null,
-    c8: s.gross_margin != null && n1.gross_margin != null ? s.gross_margin > n1.gross_margin : null,
-    c9: s.total_revenue != null && s.total_assets != null && n1.asset_rotation != null ? (s.total_revenue / s.total_assets) > n1.asset_rotation : null,
-  };
-  const pioScore = pioLoading ? null : calcPioScore(criteria);
-  const pioRaw   = Object.values(criteria).filter((v) => v === true).length;
-  const globalScore = useMemo(() => {
-    const sc = [valScore, qualScore, momScore, pioScore].filter((x) => x != null);
-    return sc.length ? Math.round(sc.reduce((a, b) => a + b, 0) / sc.length) : null;
-  }, [valScore, qualScore, momScore, pioScore]);
-  const globalLabel = globalScore == null ? "" : globalScore >= 7 ? "Bon profil" : globalScore >= 5 ? "Profil moyen" : "Profil faible";
-
-  const macdLabel = signals.macd_signal === "buy" ? "Haussier 🟢" : signals.macd_signal === "sell" ? "Baissier 🔴" : "Neutre";
-  const momSummary = getMomentumSummary(rsi, s.price, s.sma200, s.macd, s.macd_signal_line, s.low_52w, s.high_52w, s.above_ma200);
-
-  const card = (emoji, label, score, sub) => (
-    <div style={{ borderRadius: 12, border: "1px solid #2a2a3d", padding: 12, background: scoreBg(score), display: "flex", flexDirection: "column", gap: 8 }}>
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-        <span style={{ fontSize: 20 }}>{emoji}</span>
-        <span style={{ fontFamily: "monospace", fontWeight: 700, fontSize: 20, color: scoreColor(score) }}>{score ?? "—"}</span>
-      </div>
-      <div style={{ fontSize: 12, color: "#8888aa", fontWeight: 500 }}>{label}</div>
-      {sub && <div style={{ fontSize: 11, color: "#555577" }}>{sub}</div>}
-    </div>
-  );
-
-  const section = (style = {}) => ({ borderRadius: 12, border: "1px solid #2a2a3d", padding: 16, background: "#12121a", display: "flex", flexDirection: "column", gap: 12, ...style });
-
-  const allMetrics = [
-    ["P/E",          s.pe_ratio != null ? fmtN(s.pe_ratio) : null],
-    ["P/B",          s.pb_ratio != null ? fmtN(s.pb_ratio) : null],
-    ["EV/EBITDA",    s.ev_ebitda != null ? fmtN(s.ev_ebitda) : null],
-    ["Beta",         s.beta != null ? fmtN(s.beta) : null],
-    ["ROE",          s.roe != null ? `${fmtN(s.roe)}%` : null],
-    ["ROA",          s.roa != null ? `${fmtN(s.roa)}%` : null],
-    ["Dividende",    s.dividend_yield != null ? `${fmtN(s.dividend_yield)}%` : null],
-    ["Mkt Cap",      s.market_cap != null ? fmtBig(s.market_cap) : null],
-    ["Revenus",      s.total_revenue != null ? fmtBig(s.total_revenue) : (fund?.revenue != null ? fmtBig(fund.revenue) : null)],
-    ["Résultat net", s.net_income != null ? fmtBig(s.net_income) : (fund?.net_income != null ? fmtBig(fund.net_income) : null)],
-    ["FCF",          s.free_cash_flow != null ? fmtBig(s.free_cash_flow) : (fund?.free_cash_flow != null ? fmtBig(fund.free_cash_flow) : null)],
-    ["Dette totale", s.total_debt != null ? fmtBig(s.total_debt) : (fund?.total_debt != null ? fmtBig(fund.total_debt) : null)],
-    ["Ratio courant", s.current_ratio != null ? fmtN(s.current_ratio) : null],
-    ["Employés",     s.employees != null ? Number(s.employees).toLocaleString("fr-FR") : null],
-    ["Secteur",      s.sector ?? fund?.sector],
-    ["Industrie",    s.industry ?? fund?.industry],
-    ["Pays",         s.country ?? fund?.country],
-    ["Devise",       s.currency ?? fund?.currency],
-  ].filter(([, v]) => v != null);
+  /* ── TA ── */
+  const taSummary = taData?.summary || {};
+  const taMa      = taData?.moving_averages || {};
+  const taOsc     = taData?.oscillators || {};
+  const taInds    = taData?.indicators || {};
+  const taRec     = taSummary.RECOMMENDATION || null;
+  const taColor   = (rec) => rec?.includes("STRONG_BUY") ? C.pos : rec?.includes("BUY") ? "#86efac"
+    : rec?.includes("STRONG_SELL") ? C.neg : rec?.includes("SELL") ? "#fca5a5" : C.textMuted;
 
   return createPortal(
     <>
-      <div onClick={onClose} style={{ position: "fixed", inset: 0, zIndex: 9998, background: "rgba(0,0,0,0.5)" }} />
+      <div onClick={onClose} style={{ position: "fixed", inset: 0, zIndex: 9998, background: "rgba(0,0,0,0.55)" }} />
       <div style={{
           position: "fixed", top: 0, right: 0, height: "100vh", zIndex: 9999,
-          width: "70vw", display: "flex", flexDirection: "column", overflow: "hidden",
-          background: "#0d0d15", borderLeft: "1px solid #2a2a3d",
+          width: "76vw", display: "flex", flexDirection: "column", overflow: "hidden",
+          background: "#0d0d15", borderLeft: `1px solid ${C.border}`,
           boxShadow: "-8px 0 48px rgba(0,0,0,0.6)", animation: "slideInRight 0.22s ease",
         }}>
 
-        {/* Header */}
-        <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", padding: "16px 24px", borderBottom: "1px solid #2a2a3d", flexShrink: 0 }}>
-          <div>
-            <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
-              <span style={{ fontFamily: "monospace", fontSize: 22, fontWeight: 700, color: "#4f7fff" }}>{s.display_ticker || s.ticker}</span>
-              {s.change_pct != null && <span style={{ fontFamily: "monospace", fontSize: 15, color: s.change_pct >= 0 ? "#22c55e" : "#ef4444" }}>{fmtPct(s.change_pct)}</span>}
-              <MA200Badge above={s.above_ma200} />
+        {/* ── Header ── */}
+        <div style={{ padding: "20px 28px 16px", borderBottom: `1px solid ${C.border}`, flexShrink: 0, background: "linear-gradient(180deg, #14141e 0%, #0d0d15 100%)" }}>
+          <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 16 }}>
+            {/* Left: identity + price */}
+            <div style={{ minWidth: 0, flex: 1 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+                <span style={{ fontFamily: "monospace", fontSize: 24, fontWeight: 800, color: C.accent, letterSpacing: "0.02em" }}>{s.display_ticker || s.ticker}</span>
+                {s.sector && <span style={{ fontSize: 11, color: C.textMuted, border: `1px solid ${C.border}`, borderRadius: 6, padding: "2px 8px" }}>{s.sector}</span>}
+                {s.country && <span style={{ fontSize: 11, color: C.textMuted }}>· {s.country}</span>}
+              </div>
+              <div style={{ fontSize: 14, color: C.text, marginTop: 4, maxWidth: 560, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                {s.name || "—"}
+              </div>
+              <div style={{ display: "flex", alignItems: "baseline", gap: 14, marginTop: 10, flexWrap: "wrap" }}>
+                <span style={{ fontFamily: "monospace", fontSize: 32, fontWeight: 800, color: C.text, lineHeight: 1 }}>{fmtP(s.price)}</span>
+                {s.change_pct != null && (
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: 4, fontFamily: "monospace", fontSize: 16, fontWeight: 600, color: s.change_pct >= 0 ? C.pos : C.neg }}>
+                    {s.change_pct >= 0 ? <TrendingUp size={16}/> : <TrendingDown size={16}/>}
+                    {fmtPct(s.change_pct)}
+                  </span>
+                )}
+              </div>
+              {/* Badges */}
+              <div style={{ display: "flex", gap: 6, marginTop: 12, flexWrap: "wrap" }}>
+                {s.pea_eligible === true && <Badge color={C.pos} title={s.pea_reason || ""}>PEA éligible</Badge>}
+                {s.above_ma200 === true  && <Badge color={C.pos}>↑ Au-dessus MA200</Badge>}
+                {s.above_ma200 === false && <Badge color={C.neg}>↓ Sous MA200</Badge>}
+                <TaBadge rec={taRec} />
+                {s.rsi != null && (
+                  <Badge color={s.rsi > 70 ? C.neg : s.rsi < 30 ? C.pos : C.accent}>
+                    RSI {Number(s.rsi).toFixed(0)} · {s.rsi > 70 ? "Suracheté" : s.rsi < 30 ? "Survendu" : "Neutre"}
+                  </Badge>
+                )}
+                {upside != null && (
+                  <Badge color={upside >= 0 ? C.pos : C.neg}>
+                    Upside {upside >= 0 ? "+" : ""}{upside.toFixed(1)}%
+                  </Badge>
+                )}
+              </div>
             </div>
-            <div style={{ fontSize: 13, color: "#8888aa", marginTop: 2, maxWidth: 500, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{s.name || "—"}</div>
-            <div style={{ fontFamily: "monospace", fontSize: 24, fontWeight: 700, color: "#e8e8f0", marginTop: 4 }}>{fmtP(s.price)}</div>
+
+            {/* Right: actions */}
+            <div style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
+              <button onClick={() => setShowAdd((v) => !v)}
+                style={{ display: "flex", alignItems: "center", gap: 6, padding: "8px 14px", borderRadius: 10, fontSize: 13, fontWeight: 600, background: C.accent, color: "#fff", border: "none", cursor: "pointer", boxShadow: "0 1px 0 rgba(255,255,255,0.08) inset" }}>
+                <Plus size={15} /> Portefeuille
+              </button>
+              <WatchlistButton ticker={s.ticker} name={s.name} />
+              {extraActions}
+              <button onClick={onClose} title="Fermer (Esc)"
+                style={{ padding: 8, borderRadius: 8, color: C.textMuted, background: "transparent", border: `1px solid ${C.border}`, cursor: "pointer", display: "inline-flex" }}>
+                <X size={16} />
+              </button>
+            </div>
           </div>
-          <button onClick={onClose} style={{ padding: 8, borderRadius: 8, color: "#8888aa", background: "none", border: "none", cursor: "pointer" }}>
-            <X size={18} />
-          </button>
         </div>
 
-        {/* Body */}
-        <div style={{ flex: 1, overflowY: "auto", padding: "16px 24px", display: "flex", flexDirection: "column", gap: 16 }}>
-
-          {/* Bouton portfolio */}
-          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-            <button onClick={() => setShowAdd((v) => !v)}
-              style={{ display: "flex", alignItems: "center", gap: 8, padding: "6px 12px", borderRadius: 8, fontSize: 13, fontWeight: 500, background: "#4f7fff22", color: "#4f7fff", border: "1px solid #4f7fff55", cursor: "pointer" }}>
-              <Plus size={15} /> Portefeuille
-            </button>
-            {extraActions}
-          </div>
+        {/* ── Body ── */}
+        <div style={{ flex: 1, overflowY: "auto", padding: "16px 24px 32px", display: "flex", flexDirection: "column", gap: 14 }}>
           {showAdd && <QuickAddForm ticker={s.ticker} name={s.name} currentPrice={s.price} onClose={() => setShowAdd(false)} />}
 
-          {/* ── Score global ── */}
-          <div style={section()}>
-            <SectionTitle>Score global</SectionTitle>
-            <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-              <div style={{ flex: 1, position: "relative", height: 16, borderRadius: 8, background: "#2a2a3d", overflow: "hidden" }}>
-                {globalScore != null && <div style={{ position: "absolute", inset: "0 auto 0 0", width: `${globalScore * 10}%`, background: scoreColor(globalScore), borderRadius: 8 }} />}
-                {[0, 5, 10].map((t) => <div key={t} style={{ position: "absolute", top: 0, bottom: 0, left: `${t * 10}%`, width: 1, background: "rgba(255,255,255,0.15)" }} />)}
-              </div>
-              <span style={{ fontFamily: "monospace", fontWeight: 700, fontSize: 20, color: scoreColor(globalScore), width: 40, textAlign: "right" }}>{globalScore ?? "—"}</span>
-              <span style={{ fontSize: 13, fontWeight: 600, color: scoreColor(globalScore), width: 110, flexShrink: 0 }}>{globalLabel}</span>
-            </div>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 10 }}>
-              {card("💰", "Valorisation", valScore, medians ? `P/E méd. ${medians.pe_median?.toFixed(1) ?? "—"}` : "Chargement…")}
-              {card("📊", "Qualité",      qualScore, s.roe != null ? `ROE ${fmtN(s.roe)}%` : null)}
-              {card("📈", "Momentum",     momScore,  rsi != null ? `RSI ${fmtN(rsi, 0)}` : null)}
-              {card("🏆", "Piotroski",    pioScore,  pioLoading ? "Chargement…" : `${pioRaw}/9 critères`)}
-            </div>
+          {/* KPIs rapides */}
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(6, minmax(0, 1fr))", gap: 8 }}>
+            <KpiTile label="Cap." value={fmtBig(s.market_cap)} />
+            <KpiTile label="P/E TTM" value={fmtN(s.pe_ratio, 1)} />
+            <KpiTile label="ROE" value={s.roe != null ? `${Number(s.roe).toFixed(1)}%` : "—"}
+              color={s.roe != null && s.roe > 15 ? C.pos : null} />
+            <KpiTile label="Marge nette" value={s.net_margin != null ? `${Number(s.net_margin).toFixed(1)}%` : "—"} />
+            <KpiTile label="Rev. YoY" value={s.rev_growth_yoy != null ? fmtPct(s.rev_growth_yoy) : "—"}
+              color={upColor(s.rev_growth_yoy)} />
+            <KpiTile label="Div. yield" value={s.dividend_yield != null ? `${Number(s.dividend_yield).toFixed(2)}%` : "—"} />
           </div>
 
-          {/* ── Cours ── */}
-          <div style={section()}>
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-              <SectionTitle>Cours{chartPnl != null && <span style={{ fontFamily: "monospace", fontSize: 13, marginLeft: 8, color: chartColor }}>{fmtPct(chartPnl)}</span>}</SectionTitle>
-              <div style={{ display: "flex", gap: 4 }}>
+          {/* Cours */}
+          <Section title="Cours" sub={chartPnl != null ? `${fmtPct(chartPnl)} sur la période` : null}
+            action={
+              <div style={{ display: "flex", gap: 3 }}>
                 {PERIODS.map((p) => (
-                  <button key={p.label} onClick={() => setPeriod(p)} style={{ padding: "2px 8px", borderRadius: 4, fontSize: 11, fontFamily: "monospace", border: "none", cursor: "pointer", background: period.label === p.label ? "#4f7fff" : "transparent", color: period.label === p.label ? "#fff" : "#8888aa" }}>
-                    {p.label}
-                  </button>
+                  <button key={p.label} onClick={() => setPeriod(p)}
+                    style={{ padding: "3px 10px", borderRadius: 6, fontSize: 11, fontFamily: "monospace", fontWeight: 600, border: "none", cursor: "pointer",
+                      background: period.label === p.label ? C.accent : "transparent",
+                      color: period.label === p.label ? "#fff" : C.textMuted }}>{p.label}</button>
                 ))}
               </div>
-            </div>
-            {histLoading ? <Skel h={140} /> :
-             history.length === 0 ? <div style={{ height: 140, display: "flex", alignItems: "center", justifyContent: "center", color: "#8888aa", fontSize: 13 }}>Indisponible</div> : (
-              <ResponsiveContainer width="100%" height={140}>
-                <LineChart data={history} margin={{ top: 4, right: 4, left: -20, bottom: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#2a2a3d" />
-                  <XAxis dataKey="date" hide />
-                  <YAxis domain={["auto", "auto"]} tick={{ fill: "#8888aa", fontSize: 10 }} axisLine={false} tickLine={false} tickFormatter={fmtP} />
-                  <Tooltip content={<ChartTooltip />} />
-                  <Line type="monotone" dataKey="close" stroke={chartColor} dot={false} strokeWidth={2} />
-                </LineChart>
-              </ResponsiveContainer>
-            )}
-          </div>
+            }>
+            {histLoading ? <Skel h={180} /> :
+              history.length === 0 ? <div style={{ height: 180, display: "flex", alignItems: "center", justifyContent: "center", color: C.textMuted, fontSize: 13 }}>Indisponible</div> : (
+                <ResponsiveContainer width="100%" height={180}>
+                  <LineChart data={history} margin={{ top: 4, right: 4, left: -20, bottom: 0 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke={C.border} />
+                    <XAxis dataKey="date" hide />
+                    <YAxis domain={["auto", "auto"]} tick={{ fill: C.textMuted, fontSize: 10 }} axisLine={false} tickLine={false} tickFormatter={fmtP} />
+                    <RechartsTooltip content={<ChartTooltip />} />
+                    <Line type="monotone" dataKey="close" stroke={chartColor} dot={false} strokeWidth={2} />
+                  </LineChart>
+                </ResponsiveContainer>
+              )}
+          </Section>
 
-          {/* ── Momentum technique ── */}
-          <div style={section()}>
-            <SectionTitle>Momentum technique</SectionTitle>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 24 }}>
-              <RSISemiCircle value={rsi} />
-              <div style={{ display: "flex", flexDirection: "column", gap: 12, justifyContent: "center" }}>
-                <Range52Week low={s.low_52w} high={s.high_52w} current={s.price} />
-                <div style={{ display: "flex", flexWrap: "wrap", gap: "8px 24px" }}>
-                  {[
-                    ["Tendance", signals.trend === "bullish" ? "🟢 Haussière" : signals.trend === "bearish" ? "🔴 Baissière" : "⚫ Neutre"],
-                    ["MACD",    macdLabel],
-                    ["Golden Cross", signals.golden_cross ? "🟢 Oui" : "⚫ Non"],
-                  ].map(([lbl, txt]) => (
-                    <div key={lbl} style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-                      <span style={{ fontSize: 11, color: "#8888aa" }}>{lbl}</span>
-                      <span style={{ fontSize: 12, fontWeight: 500 }}>{txt}</span>
-                    </div>
+          {/* Matrice de rendement */}
+          <Section><ReturnMatrix ticker={apiTicker} /></Section>
+
+          {/* Analystes */}
+          <Section title="Analystes" sub="Recommandations & objectif de cours">
+            <AnalystBloc data={analystData} loading={anaLoading} currentPrice={s.price} />
+          </Section>
+
+          {/* Valorisation */}
+          <Section title="Valorisation">
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", columnGap: 24, rowGap: 0 }}>
+              <Row label="P/E TTM"         value={fmtN(s.pe_ratio)} />
+              <Row label="P/B"             value={fmtN(s.pb_ratio)} />
+              <Row label="P/S"             value={fmtN(s.ps_ratio)} />
+              <Row label="PEG"             value={fmtN(s.peg_ratio)} />
+              <Row label="EV/EBITDA"       value={fmtN(s.ev_ebitda)} />
+              <Row label="Objectif cours"  value={s.price_target != null ? fmtP(s.price_target) : null} />
+              <Row label="Potentiel" valueColor={upside != null ? (upside >= 0 ? C.pos : C.neg) : null}
+                value={upside != null ? `${upside >= 0 ? "+" : ""}${upside.toFixed(1)}%` : null} />
+              <Row label="Piotroski F" valueColor={s.piotroski != null ? (s.piotroski >= 7 ? C.pos : s.piotroski >= 4 ? C.warn : C.neg) : null}
+                value={s.piotroski != null ? fmtN(s.piotroski, 0) : null} />
+              <Row label="Altman Z" valueColor={s.altman_z != null ? (s.altman_z >= 3 ? C.pos : s.altman_z >= 1.8 ? C.warn : C.neg) : null}
+                value={s.altman_z != null ? fmtN(s.altman_z) : null} />
+            </div>
+          </Section>
+
+          {/* Rentabilité & croissance */}
+          <Section title="Rentabilité & croissance">
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", columnGap: 24, rowGap: 0 }}>
+              <Row label="Marge brute"          value={s.gross_margin != null ? `${fmtN(s.gross_margin)}%` : null} />
+              <Row label="Marge opérationnelle" value={s.operating_margin != null ? `${fmtN(s.operating_margin)}%` : null} />
+              <Row label="Marge nette"          value={s.net_margin != null ? `${fmtN(s.net_margin)}%` : null} />
+              <Row label="ROE"                  value={s.roe != null ? `${fmtN(s.roe)}%` : null} />
+              <Row label="ROA"                  value={s.roa != null ? `${fmtN(s.roa)}%` : null} />
+              <Row label="ROIC"                 value={s.roic != null ? `${fmtN(s.roic)}%` : null} />
+              <Row label="Rev. YoY TTM" valueColor={upColor(s.rev_growth_yoy)}
+                value={s.rev_growth_yoy != null ? `${fmtN(s.rev_growth_yoy)}%` : null} />
+              <Row label="EPS YoY TTM" valueColor={upColor(s.eps_growth_yoy)}
+                value={s.eps_growth_yoy != null ? `${fmtN(s.eps_growth_yoy)}%` : null} />
+              <Row label="Free Cash Flow TTM"   value={fmtBig(s.free_cash_flow)} />
+            </div>
+          </Section>
+
+          {/* Dividendes */}
+          <Section title="Dividendes & revenu">
+            <DividendBloc stock={s} />
+          </Section>
+
+          {/* Analyse technique */}
+          <Section title="Analyse technique" sub="Source TradingView">
+            {taLoading ? (
+              <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>{[0,1,2].map((i) => <Skel key={i} h={20} />)}</div>
+            ) : taData?.error ? (
+              <p style={{ fontSize: 13, color: C.textMuted, fontStyle: "italic", margin: 0 }}>{taData.error}</p>
+            ) : (
+              <>
+                {/* Signal global */}
+                <div style={{ display: "flex", alignItems: "center", gap: 16, padding: "10px 16px", borderRadius: 10, background: C.cardSub, border: `1px solid ${C.border}` }}>
+                  <span style={{ fontFamily: "monospace", fontWeight: 700, fontSize: 18, color: taColor(taRec) }}>
+                    {taRec === "STRONG_BUY" ? "Fort achat" : taRec === "BUY" ? "Achat"
+                      : taRec === "STRONG_SELL" ? "Forte vente" : taRec === "SELL" ? "Vente"
+                      : taRec === "NEUTRAL" ? "Neutre" : taRec || "—"}
+                  </span>
+                  <div style={{ display: "flex", gap: 16, fontSize: 12, color: C.textMuted, fontFamily: "monospace" }}>
+                    <span style={{ color: C.pos }}>● {taSummary.BUY ?? 0} achat</span>
+                    <span style={{ color: C.neg }}>● {taSummary.SELL ?? 0} vente</span>
+                    <span>● {taSummary.NEUTRAL ?? 0} neutre</span>
+                  </div>
+                </div>
+
+                {/* RSI + MACD */}
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8 }}>
+                  {[["RSI 14", fmtN(taInds["RSI"], 1)], ["MACD", fmtN(taInds["MACD.macd"], 2)], ["Signal MACD", fmtN(taInds["MACD.signal"], 2)]].map(([lbl, val]) => (
+                    <KpiTile key={lbl} label={lbl} value={val} />
                   ))}
                 </div>
-              </div>
-            </div>
-            {momSummary && <p style={{ fontSize: 12, fontStyle: "italic", color: momSummary.color, margin: 0 }}>{momSummary.text}</p>}
-          </div>
 
-          {/* ── Recommandations analystes ── */}
-          <div style={section()}>
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-              <SectionTitle>Recommandations analystes</SectionTitle>
-              {analyst?.n_analysts != null && <span style={{ fontSize: 12, color: "#8888aa" }}>{analyst.n_analysts} analystes</span>}
-            </div>
-            <AnalystBloc data={analyst} loading={analLoading} currentPrice={s.price} />
-          </div>
-
-          {/* ── Marges ── */}
-          <div style={section()}>
-            <SectionTitle>Marges</SectionTitle>
-            {s.gross_margin != null || s.operating_margin != null || s.net_margin != null ? (
-              <>
-                <MarginBar label="Marge brute"          value={s.gross_margin}     thresholds={[20, 40]} />
-                <MarginBar label="Marge opérationnelle" value={s.operating_margin} thresholds={[5,  15]} />
-                <MarginBar label="Marge nette"          value={s.net_margin}       thresholds={[3,  10]} />
-              </>
-            ) : (
-              <p style={{ fontSize: 13, color: "#8888aa", fontStyle: "italic", margin: 0 }}>Données non disponibles</p>
-            )}
-          </div>
-
-          {/* ── Tendance financière ── */}
-          <div style={section()}>
-            <SectionTitle>Tendance financière (3 ans)</SectionTitle>
-            {pioLoading ? (
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 10 }}>{[0,1,2,3].map((i) => <Skel key={i} h={80} />)}</div>
-            ) : !trends ? (
-              <p style={{ fontSize: 13, color: "#8888aa", fontStyle: "italic", margin: 0 }}>Données indisponibles</p>
-            ) : (
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 10 }}>
-                {[
-                  { label: "Revenus",        data: trends.revenues,       fmt: fmtBig },
-                  { label: "Résultat net",   data: trends.net_incomes,    fmt: fmtBig },
-                  { label: "Free Cash Flow", data: trends.fcfs,           fmt: fmtBig },
-                  { label: "Marge brute %",  data: trends.gross_margins,  fmt: (v) => v != null ? `${v.toFixed(1)}%` : "—" },
-                ].map(({ label, data, fmt }) => {
-                  const valid = (data || []).filter((v) => v != null);
-                  const last  = valid[0], first = valid[valid.length - 1];
-                  const up    = last != null && first != null && last >= first;
-                  const color = valid.length < 2 ? "#8888aa" : up ? "#22c55e" : "#ef4444";
-                  return (
-                    <div key={label} style={{ borderRadius: 8, border: "1px solid #2a2a3d", padding: 10, background: "#0d0d15", display: "flex", flexDirection: "column", gap: 6 }}>
-                      <div style={{ fontSize: 11, color: "#8888aa" }}>{label}</div>
-                      <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                        <span style={{ fontFamily: "monospace", fontWeight: 600, fontSize: 13 }}>{fmt(last)}</span>
-                        {valid.length >= 2 && <span style={{ color }}>{up ? "↗" : "↘"}</span>}
-                      </div>
-                      <MiniSpark data={(data || []).slice().reverse()} color={color} />
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-
-          {/* ── Piotroski ── */}
-          <div style={section()}>
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-              <SectionTitle>Score Piotroski</SectionTitle>
-              {!pioLoading && <span style={{ fontFamily: "monospace", fontWeight: 700, color: scoreColor(pioScore) }}>{pioRaw}/9</span>}
-            </div>
-            {pioLoading ? (
-              <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>{[0,1,2,3,4,5,6,7,8].map((i) => <Skel key={i} h={16} />)}</div>
-            ) : (
-              <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                {[
-                  [criteria.c1, "ROA positif"],
-                  [criteria.c2, "Free Cash Flow positif"],
-                  [criteria.c3, "FCF > Résultat net"],
-                  [criteria.c4, "ROA en hausse vs N-1"],
-                  [criteria.c5, "Levier financier en baisse"],
-                  [criteria.c6, "Ratio courant en hausse"],
-                  [criteria.c7, "Pas de dilution actions"],
-                  [criteria.c8, "Marge brute en hausse"],
-                  [criteria.c9, "Rotation des actifs en hausse"],
-                ].map(([val, lbl], i) => (
-                  <div key={i} style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 13 }}>
-                    <span style={{ color: val === true ? "#22c55e" : val === false ? "#ef4444" : "#555577", fontSize: 16, width: 16, flexShrink: 0 }}>
-                      {val === true ? "✓" : val === false ? "✗" : "·"}
+                {/* Moyennes mobiles */}
+                <div>
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
+                    <span style={{ fontSize: 12, fontWeight: 600, color: C.text }}>Moyennes mobiles</span>
+                    <span style={{ fontSize: 11, fontFamily: "monospace", color: taColor(taMa.RECOMMENDATION) }}>
+                      {taMa.RECOMMENDATION} — <span style={{ color: C.pos }}>{taMa.BUY ?? 0}</span> / <span style={{ color: C.neg }}>{taMa.SELL ?? 0}</span> / {taMa.NEUTRAL ?? 0}
                     </span>
-                    <span style={{ color: val === true ? "#e8e8f0" : val === false ? "#8888aa" : "#555577" }}>{lbl}</span>
                   </div>
-                ))}
-              </div>
-            )}
-          </div>
+                  <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+                    {Object.entries(taMa.COMPUTE || {}).map(([name, data]) => {
+                      if (!data || typeof data !== "object") return null;
+                      const rec = data.RECOMMENDATION || "—";
+                      return (
+                        <div key={name} style={{ display: "flex", justifyContent: "space-between", padding: "4px 8px", borderRadius: 6, background: C.cardSub, fontSize: 12 }}>
+                          <span style={{ color: C.textMuted }}>{name}</span>
+                          <div style={{ display: "flex", gap: 16 }}>
+                            <span style={{ fontFamily: "monospace", color: C.text }}>{fmtN(data.VALUE, 2)}</span>
+                            <span style={{ fontWeight: 600, color: taColor(rec), width: 56, textAlign: "right" }}>{rec}</span>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
 
-          {/* ── Détails ── */}
-          <div style={section()}>
-            <SectionTitle>Détails</SectionTitle>
-            {allMetrics.map(([label, value], i) => (
-              <div key={label} style={{ display: "flex", justifyContent: "space-between", padding: "6px 0", fontSize: 13, borderTop: i > 0 ? "1px solid #1e1e2e" : undefined }}>
-                <span style={{ color: "#8888aa" }}>{label}</span>
-                <span style={{ fontFamily: "monospace", color: "#e8e8f0" }}>{value}</span>
-              </div>
-            ))}
-            {fund?.description && (
-              <DescriptionBlock text={fund.description} />
+                {/* Oscillateurs */}
+                <div>
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
+                    <span style={{ fontSize: 12, fontWeight: 600, color: C.text }}>Oscillateurs</span>
+                    <span style={{ fontSize: 11, fontFamily: "monospace", color: taColor(taOsc.RECOMMENDATION) }}>
+                      {taOsc.RECOMMENDATION} — <span style={{ color: C.pos }}>{taOsc.BUY ?? 0}</span> / <span style={{ color: C.neg }}>{taOsc.SELL ?? 0}</span> / {taOsc.NEUTRAL ?? 0}
+                    </span>
+                  </div>
+                  <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+                    {Object.entries(taOsc.COMPUTE || {}).map(([name, data]) => {
+                      if (!data || typeof data !== "object") return null;
+                      const rec = data.RECOMMENDATION || "—";
+                      return (
+                        <div key={name} style={{ display: "flex", justifyContent: "space-between", padding: "4px 8px", borderRadius: 6, background: C.cardSub, fontSize: 12 }}>
+                          <span style={{ color: C.textMuted }}>{name}</span>
+                          <div style={{ display: "flex", gap: 16 }}>
+                            <span style={{ fontFamily: "monospace", color: C.text }}>{fmtN(data.VALUE, 2)}</span>
+                            <span style={{ fontWeight: 600, color: taColor(rec), width: 56, textAlign: "right" }}>{rec}</span>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              </>
             )}
-          </div>
-
+          </Section>
         </div>
       </div>
       <style>{`
@@ -651,19 +649,5 @@ export default function StockDetailDrawer({ stock, onClose, extraActions }) {
       `}</style>
     </>,
     document.body
-  );
-}
-
-function DescriptionBlock({ text }) {
-  const [exp, setExp] = useState(false);
-  return (
-    <div style={{ paddingTop: 12, borderTop: "1px solid #1e1e2e" }}>
-      <p style={{ fontSize: 12, color: "#8888aa", lineHeight: 1.6, display: "-webkit-box", WebkitLineClamp: exp ? "none" : 3, WebkitBoxOrient: "vertical", overflow: "hidden", margin: 0 }}>
-        {text}
-      </p>
-      <button onClick={() => setExp((v) => !v)} style={{ fontSize: 12, color: "#4f7fff", marginTop: 4, background: "none", border: "none", cursor: "pointer", padding: 0 }}>
-        {exp ? "Voir moins" : "Voir plus"}
-      </button>
-    </div>
   );
 }

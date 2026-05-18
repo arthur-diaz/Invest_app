@@ -43,6 +43,12 @@ export const getPiotroski = (ticker) =>
   api.get(`/api/market/piotroski/${ticker}`).then((r) => r.data);
 export const getAnalystData = (ticker) =>
   api.get(`/api/market/analyst/${ticker}`).then((r) => r.data);
+export const getTAAnalysis = (ticker, exchange = "", country = "") =>
+  api.get(`/api/market/ta/${ticker}`, { params: { exchange, country } }).then((r) => r.data);
+export const getReturnMatrix = (ticker) =>
+  api.get(`/api/market/return-matrix/${ticker}`).then((r) => r.data);
+export const getEtfTicker = (ticker) =>
+  api.get(`/api/market/etf-ticker/${ticker}`).then((r) => r.data);
 
 export const screenStocks = (filters) =>
   api.get("/api/screener", { params: filters }).then((r) => r.data);

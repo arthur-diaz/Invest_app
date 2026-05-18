@@ -3,6 +3,7 @@ import hashlib
 import json
 import math
 import os
+import re
 from typing import Optional
 import diskcache
 import pandas as pd
@@ -81,16 +82,18 @@ class MarketDataFetcher:
 
         def fetch():
             try:
-                df = yf.download(ticker, period=period, interval=interval, progress=False, auto_adjust=True)
+                import warnings
+                with warnings.catch_warnings():
+                    warnings.simplefilter("ignore")
+                    df = yf.download(ticker, period=period, interval=interval, progress=False, auto_adjust=True, actions=False)
                 if df.empty:
                     return pd.DataFrame()
                 df = df.reset_index()
-                # Flatten multi-level columns if present
                 if isinstance(df.columns, pd.MultiIndex):
                     df.columns = [col[0] if col[1] == "" else col[0] for col in df.columns]
                 return df
-            except Exception as e:
-                logger.error("get_history(%s): %s", ticker, e)
+            except Exception:
+                # Ticker non reconnu (ETF européen absent de yfinance)
                 return pd.DataFrame()
 
         return _cached(key, settings.CACHE_TTL_PRICES, fetch)
@@ -550,6 +553,239 @@ class MarketDataFetcher:
 
         return _cached(key, 86_400, fetch)
 
+    # (screener_name, exchange_name) pour tradingview_ta
+    # Plusieurs alias possibles pour le même exchange TV
+    _EXCHANGE_TO_TA: dict = {
+        "NASDAQ":   ("america", "NASDAQ"),
+        "NYSE":     ("america", "NYSE"),
+        "AMEX":     ("america", "AMEX"),
+        "OTC":      ("america", "OTC"),
+        "EURONEXT": ("france",  "EURONEXT"),
+        "EPA":      ("france",  "EURONEXT"),
+        "ENXTPA":   ("france",  "EURONEXT"),
+        "XETRA":    ("germany", "XETRA"),
+        "ETR":      ("germany", "XETRA"),
+        "FWB":      ("germany", "FWB"),
+        "XFRA":     ("germany", "XETRA"),
+        "LSE":      ("uk",      "LSE"),
+        "LON":      ("uk",      "LSE"),
+        "XLON":     ("uk",      "LSE"),
+        "TSE":      ("japan",   "TSE"),
+        "TYO":      ("japan",   "TSE"),
+        "XTKS":     ("japan",   "TSE"),
+        "TSX":      ("canada",  "TSX"),
+        "XTSE":     ("canada",  "TSX"),
+        "NSE":      ("india",   "NSE"),
+        "BSE":      ("india",   "BSE"),
+        "HKEX":     ("hongkong","HKEX"),
+        "XHKG":     ("hongkong","HKEX"),
+        "SGX":      ("singapore","SGX"),
+        "XSES":     ("singapore","SGX"),
+        "ASX":      ("australia","ASX"),
+        "XASX":     ("australia","ASX"),
+        "SWX":      ("switzerland","SWX"),
+        "XSWX":     ("switzerland","SWX"),
+        "EBS":      ("switzerland","SWX"),
+        "BME":      ("spain",   "BME"),
+        "XMAD":     ("spain",   "BME"),
+        "MIL":      ("italy",   "MIL"),
+        "BIT":      ("italy",   "MIL"),
+        "AMS":      ("netherlands","AMS"),
+        "XAMS":     ("netherlands","AMS"),
+        "ENXTAM":   ("netherlands","AMS"),
+        "OSL":      ("norway",  "OSL"),
+        "XOSL":     ("norway",  "OSL"),
+        "ST":       ("sweden",  "ST"),
+        "XSTO":     ("sweden",  "ST"),
+        "CPH":      ("denmark", "CPH"),
+        "XCSE":     ("denmark", "CPH"),
+        "HEL":      ("finland", "HEL"),
+        "XHEL":     ("finland", "HEL"),
+        "VIE":      ("austria", "VIE"),
+        "XWBO":     ("austria", "VIE"),
+        "WSE":      ("poland",  "WSE"),
+        "XWAR":     ("poland",  "WSE"),
+        "KRX":      ("korea",   "KRX"),
+        "EBR":      ("belgium", "EURONEXT"),
+        "ENXTBR":   ("belgium", "EURONEXT"),
+        "ELI":      ("portugal","EURONEXT"),
+        "XLIS":     ("portugal","EURONEXT"),
+        "ATHEX":    ("greece",  "ATHEX"),
+        "KAL":      ("korea",   "KRX"),
+    }
+
+    _COUNTRY_TO_TA: dict = {
+        "France":         ("france",      "EURONEXT"),
+        "Germany":        ("germany",     "XETRA"),
+        "United Kingdom": ("uk",          "LSE"),
+        "Netherlands":    ("netherlands", "AMS"),
+        "Belgium":        ("belgium",     "EURONEXT"),
+        "Spain":          ("spain",       "BME"),
+        "Italy":          ("italy",       "MIL"),
+        "Switzerland":    ("switzerland", "SWX"),
+        "Portugal":       ("portugal",    "EURONEXT"),
+        "Sweden":         ("sweden",      "ST"),
+        "Norway":         ("norway",      "OSL"),
+        "Denmark":        ("denmark",     "CPH"),
+        "Finland":        ("finland",     "HEL"),
+        "Austria":        ("austria",     "VIE"),
+        "Poland":         ("poland",      "WSE"),
+        "Japan":          ("japan",       "TSE"),
+        "Canada":         ("canada",      "TSX"),
+        "Australia":      ("australia",   "ASX"),
+        "Hong Kong":      ("hongkong",    "HKEX"),
+        "India":          ("india",       "NSE"),
+        "Singapore":      ("singapore",   "SGX"),
+        "South Korea":    ("korea",       "KRX"),
+        "United States":  ("america",     "NASDAQ"),
+        "Mainland China": ("china",       "SSE"),
+    }
+
+    def get_ta_analysis(self, ticker: str, exchange: str, country: str = "") -> dict:
+        key = _cache_key("ta", ticker, country=country, exchange=exchange)
+
+        def fetch():
+            try:
+                from tradingview_ta import TA_Handler, Interval
+            except ImportError:
+                return {"error": "tradingview_ta non installé : pip install tradingview_ta"}
+
+            # Priorité 1 : dériver depuis le pays (plus fiable)
+            # Priorité 2 : dériver depuis l'exchange
+            # Priorité 3 : fallback america/NASDAQ
+            mapping = self._COUNTRY_TO_TA.get(country) \
+                   or self._EXCHANGE_TO_TA.get(exchange.upper()) \
+                   or ("america", "NASDAQ")
+
+            screener_name, exchange_name = mapping
+            logger.info("get_ta_analysis: ticker=%s country=%s exchange=%s → screener=%s exch=%s",
+                        ticker, country, exchange, screener_name, exchange_name)
+
+            def try_handler(scr, exch):
+                h = TA_Handler(symbol=ticker, screener=scr, exchange=exch,
+                               interval=Interval.INTERVAL_1_DAY)
+                return h.get_analysis()
+
+            # Séquence de tentatives
+            attempts = [(screener_name, exchange_name), ("global", exchange_name)]
+            last_err = None
+            a = None
+            for scr, exch in attempts:
+                try:
+                    a = try_handler(scr, exch)
+                    break
+                except Exception as e:
+                    logger.warning("TA tentative (%s/%s): %s", scr, exch, e)
+                    last_err = e
+
+            if a is None:
+                return {"error": str(last_err)}
+            return {
+                "summary":  a.summary or {},
+                "indicators": {k: v for k, v in (a.indicators or {}).items()
+                               if k in ("RSI", "MACD.macd", "MACD.signal", "ATR",
+                                        "SMA20", "SMA50", "SMA200", "EMA20", "EMA50", "EMA200")},
+                "moving_averages": {
+                    "RECOMMENDATION": (a.moving_averages or {}).get("RECOMMENDATION"),
+                    "BUY":     (a.moving_averages or {}).get("BUY", 0),
+                    "SELL":    (a.moving_averages or {}).get("SELL", 0),
+                    "NEUTRAL": (a.moving_averages or {}).get("NEUTRAL", 0),
+                    "COMPUTE": (a.moving_averages or {}).get("COMPUTE", {}),
+                },
+                "oscillators": {
+                    "RECOMMENDATION": (a.oscillators or {}).get("RECOMMENDATION"),
+                    "BUY":     (a.oscillators or {}).get("BUY", 0),
+                    "SELL":    (a.oscillators or {}).get("SELL", 0),
+                    "NEUTRAL": (a.oscillators or {}).get("NEUTRAL", 0),
+                    "COMPUTE": (a.oscillators or {}).get("COMPUTE", {}),
+                },
+            }
+
+        return _cached(key, 3600, fetch)
+
+    def resolve_etf_ticker(self, base_ticker: str) -> str | None:
+        """Teste les suffixes yfinance dans l'ordre et retourne le premier qui renvoie des données."""
+        key = _cache_key("etf_yf_ticker", base_ticker)
+
+        def fetch():
+            import warnings
+            suffixes = [".PA", ".MI", ".DE", ".AS", ".L", ".BR", ".SW", ".SG",
+                        ".MX", ".SA", ".TO", ".T", ".AX", ".HK", ".KS", ""]
+            for suffix in suffixes:
+                yf_ticker = f"{base_ticker}{suffix}"
+                try:
+                    with warnings.catch_warnings():
+                        warnings.simplefilter("ignore")
+                        hist = yf.Ticker(yf_ticker).history(period="3mo")
+                    if not hist.empty:
+                        logger.info("resolve_etf_ticker(%s) → %s", base_ticker, yf_ticker)
+                        return yf_ticker
+                except Exception:
+                    continue
+            logger.info("resolve_etf_ticker(%s): aucun suffixe valide trouvé", base_ticker)
+            return None
+
+        return _cached(key, 604_800, fetch)  # cache 7 jours
+
+    def get_return_matrix(self, ticker: str) -> dict:
+        key = _cache_key("return_matrix", ticker)
+
+        def fetch():
+            try:
+                import warnings
+                with warnings.catch_warnings():
+                    warnings.simplefilter("ignore")
+                    hist = yf.Ticker(ticker).history(period="max")
+                if hist is None or hist.empty:
+                    return {"error": "no_data"}
+
+                current_year = pd.Timestamp.now().year
+                current_price = float(hist["Close"].iloc[-1])
+
+                # Premier prix disponible par année
+                prix_par_annee: dict[int, float] = {}
+                for annee in range(hist.index[0].year, current_year + 1):
+                    premiers = hist[hist.index.year == annee]
+                    if not premiers.empty:
+                        prix_par_annee[annee] = float(premiers.iloc[0]["Close"])
+
+                available_years = sorted(prix_par_annee.keys())
+                if len(available_years) < 3:
+                    return {"error": "insufficient_history"}
+
+                cells = []
+                annees_achat = available_years[:-1]  # on achète jusqu'à avant l'année courante
+
+                for annee_achat in annees_achat:
+                    prix_achat = prix_par_annee[annee_achat]
+                    for duree in range(1, current_year - annee_achat + 1):
+                        annee_fin = annee_achat + duree
+                        if annee_fin > current_year:
+                            continue
+                        prix_fin = current_price if annee_fin == current_year else prix_par_annee.get(annee_fin)
+                        if prix_fin is None:
+                            continue
+                        cagr = (prix_fin / prix_achat) ** (1 / duree) - 1
+                        perf = prix_fin / prix_achat - 1
+                        cells.append({
+                            "annee_achat": annee_achat,
+                            "duree":       duree,
+                            "annee_fin":   annee_fin,
+                            "cagr":        round(cagr * 100, 2),
+                            "perf_totale": round(perf * 100, 2),
+                        })
+
+                return {
+                    "cells":        cells,
+                    "annees_achat": annees_achat,
+                    "max_duree":    current_year - available_years[0],
+                }
+            except Exception as e:
+                logger.error("get_return_matrix(%s): %s — %s", ticker, type(e).__name__, e)
+                return {"error": str(e), "detail": type(e).__name__}
+
+        return _cached(key, 86_400, fetch)
+
     def get_analyst_data(self, ticker: str) -> dict:
         key = _cache_key("analyst", ticker)
 
@@ -588,14 +824,20 @@ class MarketDataFetcher:
             from tradingview_screener import Query, col
 
             q = Query().select(
-                "name", "description", "close", "change", "volume", "market_cap_basic",
+                "name", "description", "exchange", "close", "change", "volume", "market_cap_basic",
                 "price_earnings_ttm", "dividends_yield_current",
                 "RSI", "SMA200", "sector", "industry", "country", "type",
                 "Perf.W", "Perf.1M", "Perf.3M", "Perf.6M", "Perf.Y", "Perf.5Y",
-                "price_book_fq", "enterprise_value_ebitda_ttm",
-                "return_on_equity", "return_on_assets",
+                "price_book_fq", "price_sales_ratio", "price_earnings_growth_ttm",
+                "enterprise_value_ebitda_ttm",
+                "return_on_equity", "return_on_assets", "return_on_invested_capital",
                 "gross_margin", "operating_margin", "net_margin",
-                "total_revenue", "net_income", "free_cash_flow", "total_debt", "total_assets", "current_ratio",
+                "gross_margin_ttm", "operating_margin_ttm", "net_margin_ttm",
+                "total_revenue", "net_income", "free_cash_flow", "free_cash_flow_ttm",
+                "total_debt", "total_assets", "current_ratio", "debt_to_equity",
+                "total_revenue_yoy_growth_ttm", "earnings_per_share_diluted_yoy_growth_ttm",
+                "Recommend.All", "relative_volume_10d_calc", "recommendation_mark",
+                "price_target_average", "piotroski_f_score_ttm", "altman_z_score_ttm",
                 "MACD.macd", "MACD.signal", "ATR", "beta_1_year",
                 "price_52_week_high", "price_52_week_low",
                 "currency", "number_of_employees",
@@ -644,6 +886,36 @@ class MarketDataFetcher:
             if filters.get("above_ma200"):
                 q = q.where(col("close") > col("SMA200"))
 
+            rev_growth_min = filters.get("rev_growth_min")
+            if rev_growth_min is not None:
+                q = q.where(col("total_revenue_yoy_growth_ttm") > rev_growth_min)
+
+            net_margin_min = filters.get("net_margin_min")
+            if net_margin_min is not None:
+                q = q.where(col("net_margin_ttm") > net_margin_min)
+
+            roe_min = filters.get("roe_min")
+            if roe_min is not None:
+                q = q.where(col("return_on_equity") > roe_min)
+
+            de_max = filters.get("de_max")
+            if de_max is not None:
+                q = q.where(col("debt_to_equity") < de_max)
+
+            recommend_filter = filters.get("recommend_filter")
+            if recommend_filter == "BUY_PLUS":
+                q = q.where(col("Recommend.All") > 0.1)
+            elif recommend_filter == "STRONG_BUY":
+                q = q.where(col("Recommend.All") > 0.5)
+
+            rec_mark_min = filters.get("rec_mark_min")
+            if rec_mark_min is not None:
+                q = q.where(col("recommendation_mark") > rec_mark_min)
+
+            rel_vol_min = filters.get("rel_vol_min")
+            if rel_vol_min is not None:
+                q = q.where(col("relative_volume_10d_calc") > rel_vol_min)
+
             # Pas de limite arbitraire — on récupère tout ce que TV renvoie
             q = q.limit(10_000)
 
@@ -690,56 +962,70 @@ class MarketDataFetcher:
                 pea = check_pea_eligibility(yf_ticker, country=country, asset_type=asset_type)
 
                 results.append({
-                    "ticker":           ticker,
-                    "yf_ticker":        yf_ticker,
-                    "name":             _v(row.get("description")) or "",
-                    "price":            close,
-                    "change_pct":       _v(row.get("change")),
-                    "volume":           _v(row.get("volume")),
-                    "market_cap":       _v(row.get("market_cap_basic")),
-                    "pe_ratio":         _v(row.get("price_earnings_ttm")),
-                    "dividend_yield":   _v(row.get("dividends_yield_current")),
-                    "rsi":              _v(row.get("RSI")),
-                    "above_ma200":      above,
-                    "sector":           _v(row.get("sector")),
-                    "industry":         _v(row.get("industry")),
-                    "country":          country,
-                    "currency":         _v(row.get("currency")),
+                    "ticker":               ticker,
+                    "yf_ticker":            yf_ticker,
+                    "exchange":             _v(row.get("exchange")) or "",
+                    "name":                 _v(row.get("description")) or "",
+                    "price":                close,
+                    "change_pct":           _v(row.get("change")),
+                    "volume":               _v(row.get("volume")),
+                    "market_cap":           _v(row.get("market_cap_basic")),
+                    "pe_ratio":             _v(row.get("price_earnings_ttm")),
+                    "dividend_yield":       _v(row.get("dividends_yield_current")),
+                    "rsi":                  _v(row.get("RSI")),
+                    "above_ma200":          above,
+                    "sector":               _v(row.get("sector")),
+                    "industry":             _v(row.get("industry")),
+                    "country":              country,
+                    "currency":             _v(row.get("currency")),
                     # Performances
-                    "perf_w":           _v(row.get("Perf.W")),
-                    "perf_1m":          _v(row.get("Perf.1M")),
-                    "perf_3m":          _v(row.get("Perf.3M")),
-                    "perf_6m":          _v(row.get("Perf.6M")),
-                    "perf_1y":          _v(row.get("Perf.Y")),
-                    "perf_5y":          _v(row.get("Perf.5Y")),
+                    "perf_w":               _v(row.get("Perf.W")),
+                    "perf_1m":              _v(row.get("Perf.1M")),
+                    "perf_3m":              _v(row.get("Perf.3M")),
+                    "perf_6m":              _v(row.get("Perf.6M")),
+                    "perf_1y":              _v(row.get("Perf.Y")),
+                    "perf_5y":              _v(row.get("Perf.5Y")),
                     # Valorisation
-                    "pb_ratio":         _v(row.get("price_book_fq")),
-                    "ev_ebitda":        _v(row.get("enterprise_value_ebitda_ttm")),
+                    "pb_ratio":             _v(row.get("price_book_fq")),
+                    "ps_ratio":             _v(row.get("price_sales_ratio")),
+                    "peg_ratio":            _v(row.get("price_earnings_growth_ttm")),
+                    "ev_ebitda":            _v(row.get("enterprise_value_ebitda_ttm")),
+                    "price_target":         _v(row.get("price_target_average")),
+                    "piotroski":            _v(row.get("piotroski_f_score_ttm")),
+                    "altman_z":             _v(row.get("altman_z_score_ttm")),
                     # Qualité financière
-                    "roe":              _v(row.get("return_on_equity")),
-                    "roa":              _v(row.get("return_on_assets")),
-                    "gross_margin":     _v(row.get("gross_margin")),
-                    "operating_margin": _v(row.get("operating_margin")),
-                    "net_margin":       _v(row.get("net_margin")),
-                    "total_revenue":    _v(row.get("total_revenue")),
-                    "net_income":       _v(row.get("net_income")),
-                    "free_cash_flow":   _v(row.get("free_cash_flow")),
-                    "total_debt":       _v(row.get("total_debt")),
-                    "total_assets":     _v(row.get("total_assets")),
-                    "current_ratio":    _v(row.get("current_ratio")),
+                    "roe":                  _v(row.get("return_on_equity")),
+                    "roa":                  _v(row.get("return_on_assets")),
+                    "roic":                 _v(row.get("return_on_invested_capital")),
+                    "gross_margin":         _v(row.get("gross_margin_ttm")) or _v(row.get("gross_margin")),
+                    "operating_margin":     _v(row.get("operating_margin_ttm")) or _v(row.get("operating_margin")),
+                    "net_margin":           _v(row.get("net_margin_ttm")) or _v(row.get("net_margin")),
+                    "rev_growth_yoy":       _v(row.get("total_revenue_yoy_growth_ttm")),
+                    "eps_growth_yoy":       _v(row.get("earnings_per_share_diluted_yoy_growth_ttm")),
+                    "total_revenue":        _v(row.get("total_revenue")),
+                    "net_income":           _v(row.get("net_income")),
+                    "free_cash_flow":       _v(row.get("free_cash_flow_ttm")) or _v(row.get("free_cash_flow")),
+                    "total_debt":           _v(row.get("total_debt")),
+                    "total_assets":         _v(row.get("total_assets")),
+                    "current_ratio":        _v(row.get("current_ratio")),
+                    "debt_to_equity":       _v(row.get("debt_to_equity")),
+                    # Signaux
+                    "recommend_all":        _v(row.get("Recommend.All")),
+                    "rel_volume":           _v(row.get("relative_volume_10d_calc")),
+                    "rec_mark":             _v(row.get("recommendation_mark")),
                     # Momentum
-                    "sma200":           sma200,
-                    "macd":             _v(row.get("MACD.macd")),
-                    "macd_signal_line": _v(row.get("MACD.signal")),
-                    "atr":              _v(row.get("ATR")),
-                    "beta":             _v(row.get("beta_1_year")),
-                    "high_52w":         _v(row.get("price_52_week_high")),
-                    "low_52w":          _v(row.get("price_52_week_low")),
-                    "employees":        _v(row.get("number_of_employees")),
+                    "sma200":               sma200,
+                    "macd":                 _v(row.get("MACD.macd")),
+                    "macd_signal_line":     _v(row.get("MACD.signal")),
+                    "atr":                  _v(row.get("ATR")),
+                    "beta":                 _v(row.get("beta_1_year")),
+                    "high_52w":             _v(row.get("price_52_week_high")),
+                    "low_52w":              _v(row.get("price_52_week_low")),
+                    "employees":            _v(row.get("number_of_employees")),
                     # PEA
-                    "pea_eligible":     pea["eligible"],
-                    "pea_confidence":   pea["confidence"],
-                    "pea_reason":       pea["reason"],
+                    "pea_eligible":         pea["eligible"],
+                    "pea_confidence":       pea["confidence"],
+                    "pea_reason":           pea["reason"],
                 })
             return results
         except Exception as e:
@@ -893,14 +1179,28 @@ class MarketDataFetcher:
         "1033": "Video games & eSports", "72": "Water",
     }
 
+    _ETF_HOLDINGS_REGION = {
+        "2402e241d9f16aa08de32421e0fa211f": "Asia-Pacific",
+        "176a9161fef684328415321c640ada1a": "Developed markets",
+        "55a6587f79a2d84489e92e46d0a83f09": "Emerging markets",
+        "7612e84033b6f5f1a8b8039d9e25d9b5": "Europe",
+        "3e8961795f30b441beb6aa81b2478c76": "Frontier markets",
+        "9c70933aff6b2a6d08c687a6cbb6b765": "Global",
+        "cb2afe0cf8f6511856c8a73ea8de821e": "Global Ex-U.S.",
+        "a48e5d3946d87117fc67cd7de5f2c02a": "Latin America",
+        "96685265014af86dfee96774c03f6bab": "Middle East & Africa",
+        "460491fc520f4dbfcff22d1a45f6b056": "North America",
+    }
+
     def _resolve_etf_field(self, field: str, raw: str | None) -> str | None:
         if raw is None:
             return None
         mapping = {
-            "asset_class": self._ETF_ASSET_CLASS,
-            "category":    self._ETF_CATEGORY,
-            "focus":       self._ETF_FOCUS,
-            "niche":       self._ETF_NICHE,
+            "asset_class":    self._ETF_ASSET_CLASS,
+            "category":       self._ETF_CATEGORY,
+            "focus":          self._ETF_FOCUS,
+            "niche":          self._ETF_NICHE,
+            "holdings_region": self._ETF_HOLDINGS_REGION,
         }.get(field, {})
         return mapping.get(raw, raw)
 
@@ -910,17 +1210,31 @@ class MarketDataFetcher:
 
             q = Query().select(
                 "name", "description", "close", "change", "volume",
-                "total_assets", "dividends_yield_current",
-                "RSI", "SMA200", "country", "type", "typespecs",
+                "aum", "total_assets", "expense_ratio",
+                "dividends_yield", "price_target_average",
+                "RSI", "SMA200", "Recommend.All",
+                "relative_volume_10d_calc",
+                "country", "type", "typespecs",
                 "Perf.W", "Perf.1M", "Perf.Y",
                 "asset_class", "category", "focus", "niche", "market",
+                "holdings_region", "actively_managed",
+                "currency_hedged_flag", "leverage_ratio",
+                "nav", "nav_discount_premium",
+                "nav_total_return.1M", "nav_total_return.3M",
+                "nav_total_return.6M", "nav_total_return.1Y",
+                "nav_total_return.3Y", "nav_total_return.5Y",
+                "weight_top_10", "weight_top_25", "weight_top_50",
+                "fund_flows.1M", "fund_flows.3M", "fund_flows.1Y",
+                "etf_holdings_count",
             )
 
-            # typespecs.has() doit passer par where2(And(...)) — voir code exemple TV
-            q = q.where2(And(
+            # Construire les conditions where2 dynamiquement
+            # typespecs.has() doit obligatoirement passer par where2(And(...))
+            where2_conds = [
                 col("type") == "fund",
                 col("typespecs").has(["etf"]),
-            ))
+            ]
+            q = q.where2(And(*where2_conds))
 
             filter_country = filters.get("country")
             market_code = None
@@ -933,7 +1247,6 @@ class MarketDataFetcher:
                 val = filters.get(field)
                 if val:
                     names = [v.strip() for v in val.split(",") if v.strip()]
-                    # Reconvertir les noms lisibles en IDs TradingView
                     mapping = {
                         "asset_class": self._ETF_ASSET_CLASS,
                         "category":    self._ETF_CATEGORY,
@@ -947,24 +1260,41 @@ class MarketDataFetcher:
                     else:
                         q = q.where(col(field).isin(ids))
 
-            ta_min = filters.get("total_assets_min")
-            ta_max = filters.get("total_assets_max")
-            if ta_min is not None:
-                q = q.where(col("total_assets") > ta_min)
-            if ta_max is not None:
-                q = q.where(col("total_assets") < ta_max)
+            # Région des actifs sous-jacents — convertir noms → IDs TV
+            region = filters.get("holdings_region")
+            if region:
+                names = [r.strip() for r in region.split(",") if r.strip()]
+                inv_region = {v: k for k, v in self._ETF_HOLDINGS_REGION.items()}
+                ids = [inv_region.get(n, n) for n in names]
+                if len(ids) == 1:
+                    q = q.where(col("holdings_region") == ids[0])
+                else:
+                    q = q.where(col("holdings_region").isin(ids))
+
+            # Exclure les iNAV (valeur liquidative indicative) dont le subtype == "ETFP"
+            q = q.where(col("subtype") != "ETFP")
+
+            # leverage_ratio et typespecs leveraged : gérés en post-traitement sur le df
+
+            # AUM min
+            aum_min = filters.get("aum_min")
+            if aum_min is not None:
+                q = q.where(col("aum") > aum_min)
+
+            # Expense ratio max
+            expense_max = filters.get("expense_ratio_max")
+            if expense_max is not None:
+                q = q.where(col("expense_ratio") < expense_max)
 
             div_min = filters.get("dividend_yield_min")
             if div_min is not None:
-                q = q.where(col("dividends_yield_current") > div_min)
+                q = q.where(col("dividends_yield") > div_min)
 
-            rsi_min = filters.get("rsi_min")
-            if rsi_min is not None:
-                q = q.where(col("RSI") > rsi_min)
-
-            rsi_max = filters.get("rsi_max")
-            if rsi_max is not None:
-                q = q.where(col("RSI") < rsi_max)
+            recommend_filter = filters.get("recommend_filter")
+            if recommend_filter == "BUY_PLUS":
+                q = q.where(col("Recommend.All") > 0.1)
+            elif recommend_filter == "STRONG_BUY":
+                q = q.where(col("Recommend.All") > 0.5)
 
             if filters.get("above_ma200"):
                 q = q.where(col("close") > col("SMA200"))
@@ -975,6 +1305,33 @@ class MarketDataFetcher:
             if df is None or df.empty:
                 return []
 
+            # Sécurité post-traitement : exclure les iNAV résiduels (ticker se terminant par "-ETFP")
+            if "name" in df.columns:
+                df = df[~df["name"].str.endswith("-ETFP", na=False)]
+            if df.empty:
+                return []
+
+            # Post-traitement : TV renvoie des strings '0'/'1' pour les booléens, NaN/string pour le levier
+
+            # TV renvoie '0'/'1' comme strings pour les booléens
+            am = filters.get("actively_managed")
+            if am is not None and "actively_managed" in df.columns:
+                df = df[df["actively_managed"] == ('1' if int(am) == 1 else '0')]
+
+            ch = filters.get("currency_hedged_flag")
+            if ch is not None and "currency_hedged_flag" in df.columns:
+                df = df[df["currency_hedged_flag"] == ('1' if int(ch) == 1 else '0')]
+
+            # Levier : NaN = sans levier, string ("2x", "3x"...) = avec levier
+            lf = filters.get("leverage_filter")
+            if lf == "without" and "leverage_ratio" in df.columns:
+                df = df[df["leverage_ratio"].isna()]
+            elif lf == "with" and "leverage_ratio" in df.columns:
+                df = df[df["leverage_ratio"].notna()]
+
+            if df.empty:
+                return []
+
             market_suffix = self._MARKET_EXCHANGE_SUFFIX.get(market_code) if market_code else None
 
             results = []
@@ -982,11 +1339,22 @@ class MarketDataFetcher:
                 ticker  = _v(row.get("name")) or ""
                 country = _v(row.get("country"))
 
+                # TV encode le marché dans le ticker ETF : 'IUSA-ETFP' → base 'IUSA'
+                # Pattern observé : TICKER-ETF{lettre(s)} ou TICKER-{lettre(s)}
+                base_ticker = re.sub(r'-ETF[A-Z0-9]*$', '', ticker)
+                if not base_ticker:
+                    base_ticker = ticker
+
                 if market_suffix is not None:
-                    yf_ticker = ticker + market_suffix
+                    yf_ticker = base_ticker + market_suffix
                 else:
-                    suffix    = self._COUNTRY_SUFFIX.get(country, "") if country else ""
-                    yf_ticker = ticker + suffix
+                    # Utiliser le marché de COTATION (pas le pays de domiciliation)
+                    row_market = _v(row.get("market")) or ""
+                    mkt_sfx = self._MARKET_EXCHANGE_SUFFIX.get(row_market, "")
+                    if mkt_sfx:
+                        yf_ticker = base_ticker + mkt_sfx
+                    else:
+                        yf_ticker = base_ticker + self._COUNTRY_SUFFIX.get(country, "")
 
                 close  = _v(row.get("close"))
                 sma200 = _v(row.get("SMA200"))
@@ -999,29 +1367,52 @@ class MarketDataFetcher:
                 pea = check_pea_eligibility(yf_ticker, country=country, asset_type="etf", name=etf_name)
 
                 results.append({
-                    "ticker":         ticker,
-                    "yf_ticker":      yf_ticker,
-                    "name":           _v(row.get("description")) or "",
-                    "price":          close,
-                    "change_pct":     _v(row.get("change")),
-                    "volume":         _v(row.get("volume")),
-                    "total_assets":   _v(row.get("total_assets")),
-                    "dividend_yield": _v(row.get("dividends_yield_current")),
-                    "rsi":            _v(row.get("RSI")),
-                    "above_ma200":    above,
-                    "country":        country,
-                    "market":         _v(row.get("market")),
-                    "typespecs":      _v(row.get("typespecs")),
-                    "perf_w":         _v(row.get("Perf.W")),
-                    "perf_1m":        _v(row.get("Perf.1M")),
-                    "perf_1y":        _v(row.get("Perf.Y")),
-                    "asset_class":    self._resolve_etf_field("asset_class", _v(row.get("asset_class"))),
-                    "category":       self._resolve_etf_field("category",    _v(row.get("category"))),
-                    "focus":          self._resolve_etf_field("focus",        _v(row.get("focus"))),
-                    "niche":          self._resolve_etf_field("niche",        _v(row.get("niche"))),
-                    "pea_eligible":   pea["eligible"],
-                    "pea_confidence": pea["confidence"],
-                    "pea_reason":     pea["reason"],
+                    "ticker":              ticker,
+                    "yf_ticker":           yf_ticker,
+                    "name":                _v(row.get("description")) or "",
+                    "price":               close,
+                    "change_pct":          _v(row.get("change")),
+                    "volume":              _v(row.get("volume")),
+                    "aum":                 _v(row.get("aum")) or _v(row.get("total_assets")),
+                    "expense_ratio":       _v(row.get("expense_ratio")),
+                    "dividend_yield":      _v(row.get("dividends_yield")),
+                    "price_target":        _v(row.get("price_target_average")),
+                    "rsi":                 _v(row.get("RSI")),
+                    "recommend_all":       _v(row.get("Recommend.All")),
+                    "rel_volume":          _v(row.get("relative_volume_10d_calc")),
+                    "above_ma200":         above,
+                    "country":             country,
+                    "market":              _v(row.get("market")),
+                    "typespecs":           _v(row.get("typespecs")),
+                    "perf_w":              _v(row.get("Perf.W")),
+                    "perf_1m":             _v(row.get("Perf.1M")),
+                    "perf_1y":             _v(row.get("Perf.Y")),
+                    "asset_class":         self._resolve_etf_field("asset_class", _v(row.get("asset_class"))),
+                    "category":            self._resolve_etf_field("category",    _v(row.get("category"))),
+                    "focus":               self._resolve_etf_field("focus",        _v(row.get("focus"))),
+                    "niche":               self._resolve_etf_field("niche",        _v(row.get("niche"))),
+                    "holdings_region":     self._resolve_etf_field("holdings_region", _v(row.get("holdings_region"))),
+                    "actively_managed":    _v(row.get("actively_managed")),
+                    "currency_hedged_flag":_v(row.get("currency_hedged_flag")),
+                    "leverage_ratio":      _v(row.get("leverage_ratio")),
+                    "nav":                 _v(row.get("nav")),
+                    "nav_premium":         _v(row.get("nav_discount_premium")),
+                    "nav_tr_1m":           _v(row.get("nav_total_return.1M")),
+                    "nav_tr_3m":           _v(row.get("nav_total_return.3M")),
+                    "nav_tr_6m":           _v(row.get("nav_total_return.6M")),
+                    "nav_tr_1y":           _v(row.get("nav_total_return.1Y")),
+                    "nav_tr_3y":           _v(row.get("nav_total_return.3Y")),
+                    "nav_tr_5y":           _v(row.get("nav_total_return.5Y")),
+                    "weight_top_10":       _v(row.get("weight_top_10")),
+                    "weight_top_25":       _v(row.get("weight_top_25")),
+                    "weight_top_50":       _v(row.get("weight_top_50")),
+                    "fund_flows_1m":       _v(row.get("fund_flows.1M")),
+                    "fund_flows_3m":       _v(row.get("fund_flows.3M")),
+                    "fund_flows_1y":       _v(row.get("fund_flows.1Y")),
+                    "holdings_count":      _v(row.get("etf_holdings_count")),
+                    "pea_eligible":        pea["eligible"],
+                    "pea_confidence":      pea["confidence"],
+                    "pea_reason":          pea["reason"],
                 })
             return results
         except Exception as e:
