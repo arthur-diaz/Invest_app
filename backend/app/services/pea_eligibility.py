@@ -12,6 +12,7 @@ Fonctionne par ordre de priorité :
 
 import json
 import logging
+import re
 from datetime import datetime
 from pathlib import Path
 
@@ -83,6 +84,7 @@ def check_pea_eligibility(
     ticker: str,
     country: str | None = None,
     asset_type: str = "stock",
+    name: str | None = None,
 ) -> dict:
     """
     Retourne :
@@ -95,6 +97,12 @@ def check_pea_eligibility(
     etf_elig_set    = {s.upper() for s in pea.get("etf_eligible", [])}
     etf_inelig_set  = {s.upper() for s in pea.get("etf_ineligible", [])}
 
+    # 0. Nom contient le mot "PEA" (mot entier) → éligible avec certitude ─────
+    # \bPEA\b évite les faux positifs : "European" contient "pea" mais pas \bPEA\b
+    if name and re.search(r"\bPEA\b", name, re.IGNORECASE):
+        return {"eligible": True, "confidence": "high",
+                "reason": "Mention explicite 'PEA' dans le nom du fonds"}
+
     # 1. Liste blanche / noire ────────────────────────────────────────────────
     if t in stocks_set:
         return {"eligible": True,  "confidence": "high",
@@ -106,9 +114,22 @@ def check_pea_eligibility(
         return {"eligible": False, "confidence": "high",
                 "reason": "ETF non éligible PEA (liste noire)"}
 
-    # 2. ETF inconnu ──────────────────────────────────────────────────────────
+    # 2. ETF — heuristique domicile + asset_class ────────────────────────────
     if asset_type == "etf":
-        return {"eligible": None,  "confidence": "low",
+        # Domicile hors EEE → non éligible (règle ferme)
+        if country and country in PEA_INELIGIBLE_COUNTRIES:
+            return {"eligible": False, "confidence": "high",
+                    "reason": f"ETF domicilié hors EEE ({country}), non éligible PEA"}
+
+        # Domicile EEE + asset_class Equity → probablement éligible via swap UCITS
+        # (la plupart des ETFs UCITS equity sont éligibles PEA même sur indices mondiaux)
+        if country and country in PEA_ELIGIBLE_COUNTRIES:
+            return {"eligible": True, "confidence": "medium",
+                    "reason": f"ETF UCITS domicilié en zone EEE ({country}) — éligibilité probable, "
+                               "confirmez la mention 'PEA' dans le DICI du fonds."}
+
+        # Domicile inconnu
+        return {"eligible": None, "confidence": "low",
                 "reason": "ETF non répertorié. Vérifiez la mention 'éligible PEA' dans le DICI du fonds."}
 
     # 3. Suffixe éligible ─────────────────────────────────────────────────────

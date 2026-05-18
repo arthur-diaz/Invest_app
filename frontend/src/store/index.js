@@ -6,6 +6,7 @@ import {
   getWatchlistGroups,
   getMarketOverview,
   screenStocks,
+  screenEtfs,
 } from "../api/client.js";
 
 export const useAppStore = create((set, get) => ({
@@ -96,6 +97,7 @@ export const useAppStore = create((set, get) => ({
   screenerCount: 0,
   screenerLoading: false,
   setScreenerFilters: (filters) => set({ screenerFilters: filters }),
+  clearScreenerResults: () => set({ screenerResults: [], screenerCount: 0 }),
   runScreener: async (filters) => {
     const f = filters || get().screenerFilters;
     set({ screenerLoading: true, screenerFilters: f });
@@ -104,6 +106,18 @@ export const useAppStore = create((set, get) => ({
       set({ screenerResults: data.results || [], screenerCount: data.count || 0 });
     } catch (e) {
       console.error("runScreener:", e);
+      set({ screenerResults: [], screenerCount: 0 });
+    } finally {
+      set({ screenerLoading: false });
+    }
+  },
+  runEtfScreener: async (filters) => {
+    set({ screenerLoading: true });
+    try {
+      const data = await screenEtfs(filters || {});
+      set({ screenerResults: data.results || [], screenerCount: data.count || 0 });
+    } catch (e) {
+      console.error("runEtfScreener:", e);
       set({ screenerResults: [], screenerCount: 0 });
     } finally {
       set({ screenerLoading: false });

@@ -30,7 +30,7 @@ async def get_quote(ticker: str):
 @router.get("/history/{ticker}")
 async def get_history(
     ticker: str,
-    period: str = Query("1y", pattern="^(1d|5d|1mo|3mo|6mo|1y|2y|5y)$"),
+    period: str = Query("1y", pattern="^(1d|5d|1mo|3mo|6mo|1y|2y|5y|max)$"),
     interval: str = Query("1d", pattern="^(1m|5m|15m|30m|1h|1d|1wk|1mo)$"),
 ):
     df = fetcher.get_history(ticker.upper(), period=period, interval=interval)
@@ -240,3 +240,34 @@ async def sector_performance():
 
     _cache.set(cache_key, result, expire=900)
     return result
+
+
+@router.get("/sector-medians")
+async def sector_medians(sector: str, market: str = "america"):
+    return fetcher.get_sector_medians(sector, market)
+
+
+@router.get("/piotroski/{ticker}")
+async def piotroski(ticker: str):
+    return fetcher.get_piotroski_data(ticker.upper())
+
+
+@router.get("/analyst/{ticker}")
+async def analyst(ticker: str):
+    return fetcher.get_analyst_data(ticker.upper())
+
+
+@router.get("/ta/{ticker}")
+async def ta_analysis(ticker: str, exchange: str = "", country: str = ""):
+    return fetcher.get_ta_analysis(ticker.upper(), exchange.upper(), country)
+
+
+@router.get("/return-matrix/{ticker}")
+async def return_matrix(ticker: str):
+    return fetcher.get_return_matrix(ticker)
+
+
+@router.get("/etf-ticker/{ticker}")
+async def etf_ticker(ticker: str):
+    resolved = fetcher.resolve_etf_ticker(ticker.upper())
+    return {"yf_ticker": resolved}

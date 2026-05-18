@@ -14,15 +14,17 @@ import {
 import {
   Search, ChevronUp, ChevronDown, ChevronsUpDown,
   Plus, Check, AlertCircle, Download, X, Star,
-  TrendingUp, TrendingDown, Minus,
+  TrendingUp, TrendingDown, Minus, SlidersHorizontal,
 } from "lucide-react";
 import { useAppStore } from "../store/index.js";
 import {
   getHistory, getFundamentals, getTechnical, createTransaction,
   getWatchlistGroups, addItemToGroup, createWatchlistGroup,
+  getEtfTaxonomy,
 } from "../api/client.js";
 import { debounce } from "../utils/debounce.js";
 import StockDetailDrawer from "../components/stock/StockDetailDrawer.jsx";
+import EtfDetailDrawer  from "../components/stock/EtfDetailDrawer.jsx";
 
 /* ─── Formatters ─────────────────────────────────────────────────────────── */
 const fmtPrice = (v) => v == null ? "—" : Number(v).toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -420,11 +422,11 @@ function WatchlistButton({ ticker, name }) {
     <div className="relative" ref={ref} onClick={(e) => e.stopPropagation()}>
       <button
         onClick={() => setOpen((v) => !v)}
-        className="p-1.5 rounded border border-subtle transition-colors"
+        className="p-1 rounded border border-subtle transition-colors"
         style={{ color: "#8888aa" }}
         title="Ajouter à une watchlist"
       >
-        <Star size={14} />
+        <Star size={12} />
       </button>
 
       {open && (
@@ -493,7 +495,7 @@ function WatchlistButton({ ticker, name }) {
   );
 }
 
-function MiniSparkline({ ticker }) {
+function MiniSparkline({ ticker, compact }) {
   const [data, setData] = useState([]);
   useEffect(() => {
     // On utilise le ticker tel quel — dans la sparkline le ticker vient de
@@ -502,10 +504,12 @@ function MiniSparkline({ ticker }) {
       .then((d) => setData((d.data || []).map((r) => ({ v: r.Close })).filter((r) => r.v != null)))
       .catch(() => {});
   }, [ticker]);
-  if (!data.length) return <div className="w-16 h-8 skeleton" />;
+  const w = compact ? 44 : 64;
+  const h = compact ? 22 : 32;
+  if (!data.length) return <div className="skeleton" style={{ width: w, height: h }} />;
   const color = (data.at(-1)?.v ?? 0) >= (data[0]?.v ?? 0) ? "#22c55e" : "#ef4444";
   return (
-    <ResponsiveContainer width={64} height={32}>
+    <ResponsiveContainer width={w} height={h}>
       <LineChart data={data}><Line type="monotone" dataKey="v" stroke={color} dot={false} strokeWidth={1.5} /></LineChart>
     </ResponsiveContainer>
   );
@@ -643,7 +647,7 @@ function MultiSelectDropdown({ selected, onChange, options, placeholder, minWidt
   return (
     <div className="relative" ref={containerRef}>
       <button onClick={() => setOpen((v) => !v)}
-        className="flex items-center gap-1.5 px-3 py-2 rounded-lg border text-sm transition-all"
+        className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-xs transition-all"
         style={{ borderColor: selected.length ? "#4f7fff55" : "#2a2a3d",
           background: selected.length ? "rgba(79,127,255,0.1)" : "#12121a",
           color: selected.length ? "#4f7fff" : "#e8e8f0", minWidth }}>
@@ -713,10 +717,10 @@ function CountryDropdown({ selected, onChange }) {
   return (
     <div className="relative" ref={containerRef}>
       <button onClick={() => setOpen((v) => !v)}
-        className="flex items-center gap-1.5 px-3 py-2 rounded-lg border text-sm transition-all"
+        className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-xs transition-all"
         style={{ borderColor: selected.length ? "#4f7fff55" : "#2a2a3d",
           background: selected.length ? "rgba(79,127,255,0.1)" : "#12121a",
-          color: selected.length ? "#4f7fff" : "#e8e8f0", minWidth: 140 }}>
+          color: selected.length ? "#4f7fff" : "#e8e8f0", minWidth: 120 }}>
         <span className="flex-1 text-left truncate text-sm">{label}</span>
         <ChevronDown size={13} className="text-muted flex-shrink-0" />
       </button>
@@ -765,15 +769,47 @@ function CountryDropdown({ selected, onChange }) {
   );
 }
 
-/* -- FilterBar -- */
-function FilterBar({ filters, onChange, onApply, onReset, count, loading }) {
-  const [advanced, setAdvanced] = useState(false);
-  const hasAdvanced = !!(filters.market_cap_min || filters.market_cap_max || filters.pe_max
-    || filters.dividend_yield_min || filters.rsi_min || filters.rsi_max);
+/* -- ColumnToggle -- */
+function ColumnToggle({ optCols, visible, onToggle }) {
+  const { open, setOpen, containerRef } = useDropdown();
+  return (
+    <div className="relative" ref={containerRef}>
+      <button onClick={() => setOpen((v) => !v)}
+        className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-subtle text-xs transition-colors"
+        style={{ color: visible.length ? "#4f7fff" : "#8888aa",
+          borderColor: visible.length ? "#4f7fff55" : undefined }}>
+        <SlidersHorizontal size={12} />
+        Colonnes {visible.length ? `(+${visible.length})` : ""}
+      </button>
+      {open && (
+        <div className="absolute top-full right-0 mt-1 z-50 rounded-xl border border-subtle p-1"
+          style={{ background: "#1a1a26", minWidth: 160, boxShadow: "0 8px 32px rgba(0,0,0,0.5)" }}>
+          {optCols.map(({ key, label }) => (
+            <label key={key}
+              className="flex items-center gap-2.5 px-3 py-1.5 rounded-lg hover:bg-white/5 cursor-pointer select-none text-sm"
+              style={{ color: visible.includes(key) ? "#4f7fff" : "#e8e8f0" }}>
+              <input type="checkbox" checked={visible.includes(key)} onChange={() => onToggle(key)} className="w-3.5 h-3.5" />
+              {label}
+            </label>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* -- StockFilterBar -- */
+function StockFilterBar({ filters, onChange, onApply, onReset, count, loading, leadingSlot, bottomToolbar }) {
+  const inp = "w-full px-2 py-1.5 rounded border border-subtle text-xs font-mono text-center";
+  const inpStyle = { background: "#0a0a0f", color: "#e8e8f0" };
+  const inpHalf = "w-full min-w-0 px-2 py-1.5 rounded border border-subtle text-xs font-mono text-center";
 
   return (
-    <div className="card p-4">
+    <div className="card p-3">
+      {/* Ligne 1 : dropdowns + actions */}
       <div className="flex flex-wrap items-center gap-2">
+        {leadingSlot}
+        {leadingSlot && <div className="h-5 w-px flex-shrink-0" style={{ background: "#2a2a3d" }} />}
         <CountryDropdown selected={filters.countries || []}
           onChange={(val) => onChange({ ...filters, countries: val })} />
 
@@ -806,92 +842,295 @@ function FilterBar({ filters, onChange, onApply, onReset, count, loading }) {
           );
         })()}
 
-        <div className="flex rounded-lg border border-subtle overflow-hidden">
-          {[["", "Tous"], ["stock", "Actions"], ["etf", "ETF"]].map(([val, lbl]) => (
-            <button key={val} onClick={() => onChange({ ...filters, asset_type: val || undefined })}
-              className="px-3 py-2 text-xs font-medium transition-all"
-              style={{ background: (filters.asset_type || "") === val ? "#4f7fff" : "#12121a",
-                color: (filters.asset_type || "") === val ? "#fff" : "#8888aa" }}>
-              {lbl}
-            </button>
-          ))}
-        </div>
+        <div className="h-5 w-px flex-shrink-0" style={{ background: "#2a2a3d" }} />
 
-        <div className="h-6 w-px flex-shrink-0" style={{ background: "#2a2a3d" }} />
-
-        <label className="flex items-center gap-1.5 cursor-pointer select-none text-sm px-3 py-2 rounded-lg border transition-all"
+        <label className="flex items-center gap-1 cursor-pointer select-none text-xs px-2.5 py-1.5 rounded-lg border transition-all"
           style={{ borderColor: filters.pea_eligible ? "#22c55e55" : "#2a2a3d",
             background: filters.pea_eligible ? "rgba(34,197,94,0.1)" : "transparent",
             color: filters.pea_eligible ? "#22c55e" : "#8888aa" }}>
           <input type="checkbox" checked={!!filters.pea_eligible}
             onChange={(e) => onChange({ ...filters, pea_eligible: e.target.checked || undefined })}
-            className="w-3.5 h-3.5" />
+            className="w-3 h-3" />
           PEA
         </label>
 
-        <label className="flex items-center gap-1.5 cursor-pointer select-none text-sm px-3 py-2 rounded-lg border transition-all"
+        <label className="flex items-center gap-1 cursor-pointer select-none text-xs px-2.5 py-1.5 rounded-lg border transition-all"
           style={{ borderColor: filters.above_ma200 ? "#4f7fff55" : "#2a2a3d",
             background: filters.above_ma200 ? "rgba(79,127,255,0.1)" : "transparent",
             color: filters.above_ma200 ? "#4f7fff" : "#8888aa" }}>
           <input type="checkbox" checked={!!filters.above_ma200}
             onChange={(e) => onChange({ ...filters, above_ma200: e.target.checked || undefined })}
-            className="w-3.5 h-3.5" />
+            className="w-3 h-3" />
           ↑ MA200
         </label>
 
-        <button onClick={() => setAdvanced((v) => !v)}
-          className="flex items-center gap-1 px-3 py-2 rounded-lg border text-xs transition-all"
-          style={{ borderColor: (advanced || hasAdvanced) ? "#4f7fff55" : "#2a2a3d",
-            color: (advanced || hasAdvanced) ? "#4f7fff" : "#8888aa" }}>
-          Avancé {hasAdvanced ? "●" : ""}
-          <ChevronDown size={12} style={{ transform: advanced ? "rotate(180deg)" : undefined, transition: "transform 0.2s" }} />
-        </button>
-
         <div className="flex-1" />
-        {count > 0 && <span className="text-xs text-muted font-mono">{count} résultat{count > 1 ? "s" : ""}</span>}
-        <button onClick={onReset} title="Réinitialiser" className="p-2 rounded-lg border border-subtle text-muted hover:text-dark-text transition-colors">
-          <X size={14} />
+        {count > 0 && <span className="text-[11px] text-muted font-mono">{count} résultat{count > 1 ? "s" : ""}</span>}
+        <button onClick={onReset} title="Réinitialiser" className="p-1.5 rounded-lg border border-subtle text-muted hover:text-dark-text transition-colors">
+          <X size={12} />
         </button>
         <button onClick={onApply} disabled={loading}
-          className="px-4 py-2 rounded-lg text-sm font-semibold disabled:opacity-50"
+          className="px-3 py-1.5 rounded-lg text-xs font-semibold disabled:opacity-50"
           style={{ background: "#4f7fff", color: "#fff" }}>
           {loading ? "…" : "Appliquer"}
         </button>
       </div>
 
-      {advanced && (
-        <div className="flex flex-wrap items-end gap-4 mt-3 pt-3 border-t border-subtle">
-          <div className="flex items-center gap-2">
-            <span className="text-xs text-muted whitespace-nowrap">Cap. (Md€)</span>
-            <input type="number" min="0" step="0.1" placeholder="Min"
-              value={filters._capMinDisplay ?? ""}
-              onChange={(e) => { const n = e.target.value; onChange({ ...filters, _capMinDisplay: n, market_cap_min: n ? Number(n) * 1e9 : undefined }); }}
-              className="w-20 px-2 py-1.5 rounded border border-subtle text-xs font-mono text-center"
-              style={{ background: "#0a0a0f", color: "#e8e8f0" }} />
-            <span className="text-muted text-xs">—</span>
-            <input type="number" min="0" step="0.1" placeholder="Max"
-              value={filters._capMaxDisplay ?? ""}
-              onChange={(e) => { const n = e.target.value; onChange({ ...filters, _capMaxDisplay: n, market_cap_max: n ? Number(n) * 1e9 : undefined }); }}
-              className="w-20 px-2 py-1.5 rounded border border-subtle text-xs font-mono text-center"
-              style={{ background: "#0a0a0f", color: "#e8e8f0" }} />
+      {/* Ligne 2 : toggles + sliders en grille (toujours visibles) */}
+      <div className="grid mt-2 pt-2 border-t border-subtle gap-x-4 gap-y-2"
+        style={{ gridTemplateColumns: "repeat(auto-fill, minmax(150px, 1fr))" }}>
+        {/* Cap min */}
+        <div className="flex flex-col gap-1.5">
+          <span className="text-[11px] text-muted">Cap. min (Md€)</span>
+          <input type="number" min="0" step="0.1" placeholder="ex: 1"
+            value={filters._capMinDisplay ?? ""}
+            onChange={(e) => { const n = e.target.value; onChange({ ...filters, _capMinDisplay: n, market_cap_min: n ? Number(n) * 1e9 : undefined }); }}
+            className={inp} style={inpStyle} />
+        </div>
+        {/* Cap max */}
+        <div className="flex flex-col gap-1.5">
+          <span className="text-[11px] text-muted">Cap. max (Md€)</span>
+          <input type="number" min="0" step="0.1" placeholder="ex: 500"
+            value={filters._capMaxDisplay ?? ""}
+            onChange={(e) => { const n = e.target.value; onChange({ ...filters, _capMaxDisplay: n, market_cap_max: n ? Number(n) * 1e9 : undefined }); }}
+            className={inp} style={inpStyle} />
+        </div>
+        {/* P/E max */}
+        <div className="flex flex-col gap-1.5">
+          <span className="text-[11px] text-muted">P/E max</span>
+          <input type="number" min="0" step="1" placeholder="ex: 25"
+            value={filters.pe_max ?? ""}
+            onChange={(e) => onChange({ ...filters, pe_max: e.target.value ? Number(e.target.value) : undefined })}
+            className={inp} style={inpStyle} />
+        </div>
+        {/* Div Yield min */}
+        <div className="flex flex-col gap-1.5">
+          <span className="text-[11px] text-muted">Div. Yield ≥ (%)</span>
+          <input type="number" min="0" step="0.5" placeholder="ex: 3"
+            value={filters.dividend_yield_min ?? ""}
+            onChange={(e) => onChange({ ...filters, dividend_yield_min: e.target.value ? Number(e.target.value) : undefined })}
+            className={inp} style={inpStyle} />
+        </div>
+        {/* RSI range */}
+        <div className="flex flex-col gap-1.5">
+          <span className="text-[11px] text-muted">RSI (min — max)</span>
+          <div className="flex items-center gap-1">
+            <input type="number" min="0" max="100" placeholder="Min"
+              value={filters.rsi_min ?? ""}
+              onChange={(e) => onChange({ ...filters, rsi_min: e.target.value ? Number(e.target.value) : undefined })}
+              className={inpHalf} style={inpStyle} />
+            <span className="text-muted text-xs flex-shrink-0">—</span>
+            <input type="number" min="0" max="100" placeholder="Max"
+              value={filters.rsi_max ?? ""}
+              onChange={(e) => onChange({ ...filters, rsi_max: e.target.value ? Number(e.target.value) : undefined })}
+              className={inpHalf} style={inpStyle} />
           </div>
-          <div className="flex items-center gap-2">
-            <span className="text-xs text-muted">P/E ≤</span>
-            <input type="number" min="0" step="1" placeholder="25"
-              value={filters.pe_max ?? ""}
-              onChange={(e) => onChange({ ...filters, pe_max: e.target.value ? Number(e.target.value) : undefined })}
-              className="w-20 px-2 py-1.5 rounded border border-subtle text-xs font-mono text-center"
-              style={{ background: "#0a0a0f", color: "#e8e8f0" }} />
+        </div>
+        {/* Signal TradingView */}
+        <div className="flex flex-col gap-1.5">
+          <span className="text-[11px] text-muted">Signal technique</span>
+          <select value={filters.recommend_filter || ""}
+            onChange={(e) => onChange({ ...filters, recommend_filter: e.target.value || undefined })}
+            className="w-full px-2 py-1.5 rounded border border-subtle text-xs"
+            style={{ background: "#0a0a0f", color: filters.recommend_filter ? "#4f7fff" : "#e8e8f0", borderColor: filters.recommend_filter ? "#4f7fff55" : undefined }}>
+            <option value="">Tous</option>
+            <option value="BUY_PLUS">Achat +</option>
+            <option value="STRONG_BUY">Fort achat</option>
+          </select>
+        </div>
+      </div>
+
+      {filters.pea_eligible && (
+        <div className="mt-2 text-[11px] text-muted italic">⚠ Heuristique PEA — vérifiez auprès de votre courtier.</div>
+      )}
+      {bottomToolbar}
+    </div>
+  );
+}
+
+
+/* -- EtfFilterBar -- */
+const ETF_REGIONS = [
+  "Asia-Pacific",
+  "Developed markets",
+  "Emerging markets",
+  "Europe",
+  "Frontier markets",
+  "Global",
+  "Global Ex-U.S.",
+  "Latin America",
+  "Middle East & Africa",
+  "North America",
+];
+
+function Toggle3({ value, onChange, labels }) {
+  // labels = [labelTous, labelOui, labelNon], value = null | true | false
+  const opts = [[null, labels[0]], [true, labels[1]], [false, labels[2]]];
+  return (
+    <div className="flex w-full rounded-lg border border-subtle overflow-hidden">
+      {opts.map(([v, lbl]) => (
+        <button key={String(v)} onClick={() => onChange(v)}
+          className="flex-1 min-w-0 px-2 py-1.5 text-[11px] font-medium transition-all whitespace-nowrap"
+          style={{ background: value === v ? "#4f7fff" : "#12121a", color: value === v ? "#fff" : "#8888aa" }}>
+          {lbl}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function EtfFilterBar({ filters, onChange, taxonomy, onApply, onReset, count, loading, leadingSlot, bottomToolbar }) {
+  const assetClasses = Object.keys(taxonomy).sort();
+
+  // Focus disponibles selon les asset classes sélectionnées
+  const availableFocuses = useMemo(() => {
+    const acs = filters.asset_classes || [];
+    const src = acs.length ? acs.map((ac) => taxonomy[ac] || {}) : Object.values(taxonomy);
+    return [...new Set(src.flatMap((ac) => Object.values(ac).flatMap((cat) => Object.keys(cat))))].sort();
+  }, [filters.asset_classes, taxonomy]);
+
+  // Niches disponibles selon les focuses sélectionnés
+  const availableNiches = useMemo(() => {
+    const acs  = filters.asset_classes || [];
+    const focs = filters.focuses       || [];
+    const src  = acs.length
+      ? acs.flatMap((ac) => Object.values(taxonomy[ac] || {}))
+      : Object.values(taxonomy).flatMap((ac) => Object.values(ac));
+    const all = src.flatMap((cat) =>
+      focs.length ? focs.flatMap((f) => cat[f] || []) : Object.values(cat).flat()
+    );
+    return [...new Set(all)].sort();
+  }, [filters.asset_classes, filters.focuses, taxonomy]);
+
+  const inp = "w-full px-2 py-1.5 rounded border border-subtle text-xs font-mono text-center";
+  const inpStyle = { background: "#0a0a0f", color: "#e8e8f0" };
+
+  return (
+    <div className="card p-3">
+      {/* Ligne 1 : dropdowns + actions */}
+      <div className="flex flex-wrap items-center gap-2">
+        {leadingSlot}
+        {leadingSlot && <div className="h-5 w-px flex-shrink-0" style={{ background: "#2a2a3d" }} />}
+        <CountryDropdown selected={filters.countries || []}
+          onChange={(val) => onChange({ ...filters, countries: val })} />
+        <div className="h-5 w-px flex-shrink-0" style={{ background: "#2a2a3d" }} />
+        <MultiSelectDropdown selected={filters.asset_classes || []}
+          onChange={(val) => onChange({ ...filters, asset_classes: val.length ? val : undefined, focuses: undefined, niches: undefined })}
+          options={assetClasses} placeholder="Asset Class" minWidth={150} />
+        <MultiSelectDropdown selected={filters.focuses || []}
+          onChange={(val) => onChange({ ...filters, focuses: val.length ? val : undefined, niches: undefined })}
+          options={availableFocuses} placeholder="Focus" minWidth={140} />
+        <MultiSelectDropdown selected={filters.niches || []}
+          onChange={(val) => onChange({ ...filters, niches: val.length ? val : undefined })}
+          options={availableNiches} placeholder="Niche" minWidth={140} />
+        <MultiSelectDropdown selected={filters.regions || []}
+          onChange={(val) => onChange({ ...filters, regions: val.length ? val : undefined })}
+          options={ETF_REGIONS} placeholder="Région" minWidth={140} />
+
+        <div className="h-5 w-px flex-shrink-0" style={{ background: "#2a2a3d" }} />
+
+        <label className="flex items-center gap-1 cursor-pointer select-none text-xs px-2.5 py-1.5 rounded-lg border transition-all"
+          style={{ borderColor: filters.pea_eligible ? "#22c55e55" : "#2a2a3d",
+            background: filters.pea_eligible ? "rgba(34,197,94,0.1)" : "transparent",
+            color: filters.pea_eligible ? "#22c55e" : "#8888aa" }}>
+          <input type="checkbox" checked={!!filters.pea_eligible}
+            onChange={(e) => onChange({ ...filters, pea_eligible: e.target.checked || undefined })}
+            className="w-3 h-3" />
+          PEA
+        </label>
+
+        <label className="flex items-center gap-1 cursor-pointer select-none text-xs px-2.5 py-1.5 rounded-lg border transition-all"
+          style={{ borderColor: filters.above_ma200 ? "#4f7fff55" : "#2a2a3d",
+            background: filters.above_ma200 ? "rgba(79,127,255,0.1)" : "transparent",
+            color: filters.above_ma200 ? "#4f7fff" : "#8888aa" }}>
+          <input type="checkbox" checked={!!filters.above_ma200}
+            onChange={(e) => onChange({ ...filters, above_ma200: e.target.checked || undefined })}
+            className="w-3 h-3" />
+          ↑ MA200
+        </label>
+
+        <div className="flex-1" />
+        {count > 0 && <span className="text-[11px] text-muted font-mono">{count} résultat{count > 1 ? "s" : ""}</span>}
+        <button onClick={onReset} title="Réinitialiser" className="p-1.5 rounded-lg border border-subtle text-muted hover:text-dark-text transition-colors">
+          <X size={12} />
+        </button>
+        <button onClick={onApply} disabled={loading}
+          className="px-3 py-1.5 rounded-lg text-xs font-semibold disabled:opacity-50"
+          style={{ background: "#4f7fff", color: "#fff" }}>
+          {loading ? "…" : "Appliquer"}
+        </button>
+      </div>
+
+      {/* Ligne 2 : toggles + sliders */}
+      <div className="grid mt-2 pt-2 border-t border-subtle gap-x-4 gap-y-2"
+        style={{ gridTemplateColumns: "repeat(auto-fill, minmax(150px, 1fr))" }}>
+        {/* Actif/Passif */}
+        <div className="flex flex-col gap-1.5">
+          <span className="text-[11px] text-muted">Gestion</span>
+          <Toggle3 value={filters.actively_managed ?? null}
+            onChange={(v) => onChange({ ...filters, actively_managed: v ?? undefined })}
+            labels={["Tous", "Actif", "Passif"]} />
+        </div>
+        {/* Couverture FX */}
+        <div className="flex flex-col gap-1.5">
+          <span className="text-[11px] text-muted">Couverture FX</span>
+          <Toggle3 value={filters.currency_hedged ?? null}
+            onChange={(v) => onChange({ ...filters, currency_hedged: v ?? undefined })}
+            labels={["Tous", "Oui", "Non"]} />
+        </div>
+        {/* Levier */}
+        <div className="flex flex-col gap-1.5">
+          <span className="text-[11px] text-muted">Levier</span>
+          <div className="flex w-full rounded-lg border border-subtle overflow-hidden">
+            {[["", "Tous"], ["with", "Avec"], ["without", "Sans"]].map(([v, lbl]) => (
+              <button key={v} onClick={() => onChange({ ...filters, leverage_filter: v || undefined })}
+                className="flex-1 min-w-0 px-2 py-1.5 text-[11px] font-medium transition-all whitespace-nowrap"
+                style={{ background: (filters.leverage_filter || "") === v ? "#4f7fff" : "#12121a", color: (filters.leverage_filter || "") === v ? "#fff" : "#8888aa" }}>
+                {lbl}
+              </button>
+            ))}
           </div>
-          <div className="flex items-center gap-2">
-            <span className="text-xs text-muted">Div. ≥</span>
-            <input type="number" min="0" step="0.5" placeholder="3"
-              value={filters.dividend_yield_min ?? ""}
-              onChange={(e) => onChange({ ...filters, dividend_yield_min: e.target.value ? Number(e.target.value) : undefined })}
-              className="w-16 px-2 py-1.5 rounded border border-subtle text-xs font-mono text-center"
-              style={{ background: "#0a0a0f", color: "#e8e8f0" }} />
-            <span className="text-muted text-xs">%</span>
-          </div>
+        </div>
+        {/* AUM min */}
+        <div className="flex flex-col gap-1.5">
+          <span className="text-[11px] text-muted">AUM min ($)</span>
+          <input type="number" min="0" step="1e6" placeholder="ex: 100M"
+            value={filters.aum_min ?? ""}
+            onChange={(e) => onChange({ ...filters, aum_min: e.target.value ? Number(e.target.value) : undefined })}
+            className={inp} style={inpStyle} />
+        </div>
+        {/* Expense ratio max */}
+        <div className="flex flex-col gap-1.5">
+          <span className="text-[11px] text-muted">Frais max (%)</span>
+          <input type="number" min="0" step="0.01" placeholder="ex: 0.5"
+            value={filters.expense_ratio_max ?? ""}
+            onChange={(e) => onChange({ ...filters, expense_ratio_max: e.target.value ? Number(e.target.value) : undefined })}
+            className={inp} style={inpStyle} />
+        </div>
+        {/* Dividend yield min */}
+        <div className="flex flex-col gap-1.5">
+          <span className="text-[11px] text-muted">Div. Yield ≥ (%)</span>
+          <input type="number" min="0" step="0.5" placeholder="ex: 2"
+            value={filters.dividend_yield_min ?? ""}
+            onChange={(e) => onChange({ ...filters, dividend_yield_min: e.target.value ? Number(e.target.value) : undefined })}
+            className={inp} style={inpStyle} />
+        </div>
+        {/* Signal technique */}
+        <div className="flex flex-col gap-1.5">
+          <span className="text-[11px] text-muted">Signal technique</span>
+          <select value={filters.recommend_filter || ""}
+            onChange={(e) => onChange({ ...filters, recommend_filter: e.target.value || undefined })}
+            className="w-full px-2 py-1.5 rounded border border-subtle text-xs"
+            style={{ background: "#0a0a0f", color: filters.recommend_filter ? "#4f7fff" : "#e8e8f0", borderColor: filters.recommend_filter ? "#4f7fff55" : undefined }}>
+            <option value="">Tous</option>
+            <option value="BUY_PLUS">Achat +</option>
+            <option value="STRONG_BUY">Fort achat</option>
+          </select>
+        </div>
+      </div>
+      {/* (remove the old advanced/RSI section) */}
+      {false && (
+        <div className="flex flex-wrap items-end gap-3 mt-2 pt-2 border-t border-subtle">
           <div className="flex items-center gap-2">
             <span className="text-xs text-muted">RSI</span>
             <input type="number" min="0" max="100" placeholder="Min"
@@ -906,128 +1145,180 @@ function FilterBar({ filters, onChange, onApply, onReset, count, loading }) {
               className="w-16 px-2 py-1.5 rounded border border-subtle text-xs font-mono text-center"
               style={{ background: "#0a0a0f", color: "#e8e8f0" }} />
           </div>
-          {filters.pea_eligible && (
-            <span className="text-xs text-muted italic">⚠ Heuristique PEA — vérifiez auprès de votre courtier.</span>
-          )}
         </div>
       )}
+      {bottomToolbar}
     </div>
   );
 }
 
-
 /* ─── Main Screener page ─────────────────────────────────────────────────── */
 export default function Screener() {
-  const { screenerFilters, screenerResults, screenerCount, screenerLoading, runScreener } = useAppStore();
-  const [filters, setFilters]       = useState(screenerFilters);
+  const { screenerResults, screenerCount, screenerLoading, runScreener, runEtfScreener, clearScreenerResults } = useAppStore();
+  const [assetType, setAssetType]       = useState("stock");
+  const [stockFilters, setStockFilters] = useState({});
+  const [etfFilters, setEtfFilters]     = useState({});
+  const [etfTaxonomy, setEtfTaxonomy]   = useState({});
   const [globalFilter, setGlobalFilter] = useState("");
-  const [sorting, setSorting]       = useState([]);
+  const [sorting, setSorting]           = useState([]);
   const [selectedStock, setSelectedStock] = useState(null);
+  const [selectedEtf,   setSelectedEtf]   = useState(null);
+
+  useEffect(() => {
+    getEtfTaxonomy().then(setEtfTaxonomy).catch(() => {});
+  }, []);
 
   const debouncedSearch = useCallback(debounce((val) => setGlobalFilter(val), 300), []);
 
-  const handleApply = () => {
-    const params = { ...filters };
-    if (filters.countries?.length === 1) params.country = filters.countries[0];
+  const handleStockApply = () => {
+    const params = { ...stockFilters };
+    if (stockFilters.countries?.length === 1) params.country = stockFilters.countries[0];
     delete params.countries;
-    if (filters.sectors?.length) params.sector = filters.sectors.join(",");
+    if (stockFilters.sectors?.length) params.sector = stockFilters.sectors.join(",");
     delete params.sectors;
-    if (filters.industries?.length) params.industry = filters.industries.join(",");
+    if (stockFilters.industries?.length) params.industry = stockFilters.industries.join(",");
     delete params.industries;
-    delete params.limit;
     delete params._capMinDisplay;
     delete params._capMaxDisplay;
+    // pea_eligible / above_ma200 — checkbox booléen, envoyé seulement si coché
+    if (!stockFilters.pea_eligible) delete params.pea_eligible;
+    if (!stockFilters.above_ma200)  delete params.above_ma200;
+    // recommend_filter (signal TradingView) passé tel quel
     runScreener(params);
   };
 
-  const handleReset = () => { setFilters({}); runScreener({}); };
+  const handleEtfApply = () => {
+    const p = {};
+    if (etfFilters.countries?.length === 1)  p.country = etfFilters.countries[0];
+    if (etfFilters.asset_classes?.length)    p.asset_class = etfFilters.asset_classes.join(",");
+    if (etfFilters.focuses?.length)          p.focus = etfFilters.focuses.join(",");
+    if (etfFilters.niches?.length)           p.niche = etfFilters.niches.join(",");
+    if (etfFilters.regions?.length)          p.holdings_region = etfFilters.regions.join(",");
+    if (etfFilters.actively_managed != null) p.actively_managed = etfFilters.actively_managed ? 1 : 0;
+    if (etfFilters.currency_hedged != null)  p.currency_hedged_flag = etfFilters.currency_hedged ? 1 : 0;
+    if (etfFilters.leverage_filter)          p.leverage_filter = etfFilters.leverage_filter;
+    if (etfFilters.aum_min != null)          p.aum_min = etfFilters.aum_min;
+    if (etfFilters.expense_ratio_max != null) p.expense_ratio_max = etfFilters.expense_ratio_max;
+    if (etfFilters.dividend_yield_min != null) p.dividend_yield_min = etfFilters.dividend_yield_min;
+    if (etfFilters.recommend_filter)         p.recommend_filter = etfFilters.recommend_filter;
+    if (etfFilters.pea_eligible)             p.pea_eligible = 1;
+    if (etfFilters.above_ma200)              p.above_ma200 = 1;
+    runEtfScreener(p);
+  };
 
-  const columns = useMemo(() => [
-    {
-      accessorKey: "ticker",
-      header: "Ticker",
-      cell: ({ getValue }) => <span className="font-mono font-semibold text-accent">{getValue()}</span>,
-    },
-    {
-      accessorKey: "name",
-      header: "Nom",
-      cell: ({ getValue }) => (
-        <span className="truncate max-w-[160px] block text-sm" style={{ color: "#e8e8f0" }}>
-          {getValue() || "—"}
-        </span>
-      ),
-    },
-    { accessorKey: "country", header: "Pays", cell: ({ getValue }) => <span className="text-sm">{getValue() || "—"}</span> },
-    {
-      id: "pea",
-      header: "PEA",
-      enableSorting: false,
-      cell: ({ row }) => (
-        <PEABadge
-          eligible={row.original.pea_eligible}
-          confidence={row.original.pea_confidence}
-          reason={row.original.pea_reason}
-        />
-      ),
-    },
-    { accessorKey: "sector",   header: "Secteur",   cell: ({ getValue }) => <span className="text-sm truncate max-w-[120px] block">{getValue() || "—"}</span> },
-    { accessorKey: "industry", header: "Industrie", cell: ({ getValue }) => <span className="text-sm truncate max-w-[150px] block">{getValue() || "—"}</span> },
-    {
-      accessorKey: "price",
-      header: "Prix",
-      cell: ({ getValue }) => <span className="font-mono">{fmtPrice(getValue())}</span>,
-    },
-    {
-      accessorKey: "change_pct",
-      header: "Var. J",
-      cell: ({ getValue }) => {
-        const v = getValue();
-        return <span className="font-mono" style={{ color: v == null ? "#8888aa" : v >= 0 ? "#22c55e" : "#ef4444" }}>{fmtPct(v)}</span>;
+  const handleApply = assetType === "stock" ? handleStockApply : handleEtfApply;
+  const handleReset = () => {
+    if (assetType === "stock") { setStockFilters({}); runScreener({}); }
+    else { setEtfFilters({}); runEtfScreener({}); }
+  };
+
+  const [visibleOptCols, setVisibleOptCols] = useState(() => {
+    try { return JSON.parse(localStorage.getItem("screener_visible_cols") || "[]"); }
+    catch { return []; }
+  });
+  const toggleOptCol = (key) => setVisibleOptCols((prev) => {
+    const next = prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key];
+    localStorage.setItem("screener_visible_cols", JSON.stringify(next));
+    return next;
+  });
+
+  const fmtPerfCol = (v) => {
+    if (v == null) return <span className="font-mono text-muted text-xs">—</span>;
+    const n = Number(v);
+    return (
+      <span className="font-mono font-medium text-xs" style={{ color: n >= 0 ? "#22c55e" : "#ef4444" }}>
+        {n >= 0 ? "+" : ""}{n.toFixed(1)}%
+      </span>
+    );
+  };
+
+  const OPT_COL_DEFS = {
+    perf_w:   { accessorKey: "perf_w",   header: "Perf. 1S", cell: ({ getValue }) => fmtPerfCol(getValue()) },
+    perf_3m:  { accessorKey: "perf_3m",  header: "Perf. 3M", cell: ({ getValue }) => fmtPerfCol(getValue()) },
+    perf_6m:  { accessorKey: "perf_6m",  header: "Perf. 6M", cell: ({ getValue }) => fmtPerfCol(getValue()) },
+    perf_5y:  { accessorKey: "perf_5y",  header: "Perf. 5A", cell: ({ getValue }) => fmtPerfCol(getValue()) },
+    pb_ratio: { accessorKey: "pb_ratio", header: "P/B",       cell: ({ getValue }) => <span className="font-mono">{getValue() != null ? Number(getValue()).toFixed(1) : "—"}</span> },
+    beta:     { accessorKey: "beta",     header: "Beta",      cell: ({ getValue }) => <span className="font-mono">{getValue() != null ? Number(getValue()).toFixed(2) : "—"}</span> },
+    volume:   { accessorKey: "volume",   header: "Volume",    cell: ({ getValue }) => <span className="font-mono">{fmtBig(getValue())}</span> },
+  };
+  const OPT_COL_LIST = [
+    { key: "perf_w",   label: "Perf. 1S" },
+    { key: "perf_3m",  label: "Perf. 3M" },
+    { key: "perf_6m",  label: "Perf. 6M" },
+    { key: "perf_5y",  label: "Perf. 5A" },
+    { key: "pb_ratio", label: "P/B" },
+    { key: "beta",     label: "Beta" },
+    { key: "volume",   label: "Volume" },
+  ];
+
+  const fmtRecommend = (v) => {
+    if (v == null) return <span className="text-muted text-xs">—</span>;
+    const n = Number(v);
+    const [label, color] = n >= 0.5 ? ["F. Achat", "#22c55e"]
+      : n >= 0.1 ? ["Achat", "#86efac"]
+      : n > -0.1 ? ["Neutre", "#8888aa"]
+      : n > -0.5 ? ["Vente", "#fca5a5"]
+      : ["F. Vente", "#ef4444"];
+    return <span className="text-[11px] font-semibold whitespace-nowrap" style={{ color }}>{label}</span>;
+  };
+
+  const stockColumns = useMemo(() => {
+    const fixed = [
+      { accessorKey: "ticker", header: "Ticker", cell: ({ getValue }) => <span className="font-mono font-semibold text-accent text-xs">{getValue()}</span> },
+      { accessorKey: "name",   header: "Nom",    cell: ({ getValue }) => <span className="truncate max-w-[110px] block text-xs" style={{ color: "#e8e8f0" }} title={getValue() || ""}>{getValue() || "—"}</span> },
+      { accessorKey: "sector", header: "Secteur", cell: ({ getValue }) => <span className="text-[11px] truncate max-w-[90px] block" title={getValue() || ""}>{getValue() || "—"}</span> },
+      { accessorKey: "price",        header: "Prix",         cell: ({ getValue }) => <span className="font-mono text-xs">{fmtPrice(getValue())}</span> },
+      { accessorKey: "change_pct",   header: "Var.",         cell: ({ getValue }) => fmtPerfCol(getValue()) },
+      { accessorKey: "market_cap",   header: "Cap.",         cell: ({ getValue }) => <span className="font-mono text-xs">{fmtBig(getValue())}</span> },
+      { accessorKey: "pe_ratio",     header: "P/E",          cell: ({ getValue }) => <span className="font-mono text-xs">{getValue() != null ? Number(getValue()).toFixed(1) : "—"}</span> },
+      { accessorKey: "rev_growth_yoy", header: "Rev. YoY",   cell: ({ getValue }) => fmtPerfCol(getValue()) },
+      { accessorKey: "net_margin",   header: "Marge",        cell: ({ getValue }) => { const v = getValue(); return <span className="font-mono text-xs">{v != null ? `${Number(v).toFixed(1)}%` : "—"}</span>; } },
+      { accessorKey: "roe",          header: "ROE",          cell: ({ getValue }) => { const v = getValue(); return <span className="font-mono text-xs">{v != null ? `${Number(v).toFixed(1)}%` : "—"}</span>; } },
+      { accessorKey: "dividend_yield", header: "Div.",       cell: ({ getValue }) => { const v = getValue(); return <span className="font-mono text-xs">{v != null ? `${Number(v).toFixed(2)}%` : "—"}</span>; } },
+      {
+        id: "upside",
+        header: "Upside%",
+        cell: ({ row }) => {
+          const { price_target, price } = row.original;
+          if (price_target == null || price == null || price === 0) return <span className="font-mono text-xs" style={{ color: "#8888aa" }}>—</span>;
+          const u = (price_target - price) / price * 100;
+          return <span className="font-mono text-xs" style={{ color: u >= 0 ? "#22c55e" : "#ef4444" }}>{u >= 0 ? "+" : ""}{u.toFixed(1)}%</span>;
+        },
       },
-    },
-    {
-      accessorKey: "market_cap",
-      header: "Mkt Cap",
-      cell: ({ getValue }) => <span className="font-mono">{fmtBig(getValue())}</span>,
-    },
-    {
-      accessorKey: "pe_ratio",
-      header: "P/E",
-      cell: ({ getValue }) => <span className="font-mono">{getValue() != null ? Number(getValue()).toFixed(1) : "—"}</span>,
-    },
-    {
-      accessorKey: "dividend_yield",
-      header: "Div.",
-      cell: ({ getValue }) => {
-        const v = getValue();
-        return <span className="font-mono">{v != null ? `${Number(v).toFixed(2)}%` : "—"}</span>;
+      { accessorKey: "recommend_all", header: "Tech.",      cell: ({ getValue }) => fmtRecommend(getValue()) },
+      { accessorKey: "rec_mark",     header: "Analystes",   cell: ({ getValue }) => <span className="font-mono text-xs">{getValue() != null ? Number(getValue()).toFixed(1) : "—"}</span> },
+    ];
+    const optional = visibleOptCols.map((k) => OPT_COL_DEFS[k]).filter(Boolean);
+    const tail = [
+      { id: "actions", header: "", enableSorting: false, cell: ({ row }) => <div onClick={(e) => e.stopPropagation()}><WatchlistButton ticker={row.original.ticker} name={row.original.name} /></div> },
+    ];
+    return [...fixed, ...optional, ...tail];
+  }, [visibleOptCols]);
+
+  const etfColumns = useMemo(() => {
+    const fmtPerf = (v) => v == null
+      ? <span className="font-mono text-xs" style={{ color: "#8888aa" }}>—</span>
+      : <span className="font-mono text-xs" style={{ color: v >= 0 ? "#22c55e" : "#ef4444" }}>{v >= 0 ? "+" : ""}{Number(v).toFixed(2)}%</span>;
+    return [
+      { accessorKey: "ticker",     header: "Ticker",        cell: ({ getValue }) => <span className="font-mono font-semibold text-accent text-xs">{getValue()}</span> },
+      { accessorKey: "name",       header: "Nom",           cell: ({ getValue }) => <span className="truncate max-w-[160px] block text-xs" style={{ color: "#e8e8f0" }} title={getValue() || ""}>{getValue() || "—"}</span> },
+      { accessorKey: "price",      header: "Prix",          cell: ({ getValue }) => <span className="font-mono text-xs">{fmtPrice(getValue())}</span> },
+      { accessorKey: "change_pct", header: "Var.%",         cell: ({ getValue }) => fmtPerf(getValue()) },
+      { accessorKey: "aum",        header: "AUM",           cell: ({ getValue }) => <span className="font-mono text-xs">{fmtBig(getValue())}</span> },
+      { accessorKey: "expense_ratio", header: "Frais",      cell: ({ getValue }) => { const v = getValue(); return <span className="font-mono text-xs">{v != null ? `${Number(v).toFixed(2)}%` : "—"}</span>; } },
+      { accessorKey: "dividend_yield", header: "Div.",      cell: ({ getValue }) => { const v = getValue(); return <span className="font-mono text-xs">{v != null ? `${Number(v).toFixed(2)}%` : "—"}</span>; } },
+      { accessorKey: "perf_1m",    header: "Perf.1M",       cell: ({ getValue }) => fmtPerf(getValue()) },
+      { accessorKey: "perf_1y",    header: "Perf.1Y",       cell: ({ getValue }) => fmtPerf(getValue()) },
+      { accessorKey: "rel_volume", header: "Vol.rel.",      cell: ({ getValue }) => <span className="font-mono text-xs">{getValue() != null ? Number(getValue()).toFixed(2) : "—"}</span> },
+      { accessorKey: "recommend_all", header: "Tech.",      cell: ({ getValue }) => fmtRecommend(getValue()) },
+      {
+        id: "etf-actions", header: "", enableSorting: false,
+        cell: ({ row }) => <div onClick={(e) => e.stopPropagation()}><WatchlistButton ticker={row.original.ticker} name={row.original.name} /></div>,
       },
-    },
-    { accessorKey: "rsi",       header: "RSI",   cell: ({ getValue }) => <RSIBadge value={getValue()} /> },
-    { accessorKey: "above_ma200", header: "MA200", cell: ({ getValue }) => <MA200Badge above={getValue()} /> },
-    {
-      id: "sparkline",
-      header: "1M",
-      enableSorting: false,
-      cell: ({ row }) => {
-        const s = row.original;
-        const t = s.yf_ticker || (s.country && COUNTRY_YF_SUFFIX[s.country]
-          ? s.ticker + COUNTRY_YF_SUFFIX[s.country]
-          : s.ticker);
-        return <MiniSparkline ticker={t} />;
-      },
-    },
-    {
-      id: "actions",
-      header: "",
-      enableSorting: false,
-      cell: ({ row }) => (
-        <div onClick={(e) => e.stopPropagation()}>
-          <WatchlistButton ticker={row.original.ticker} name={row.original.name} />
-        </div>
-      ),
-    },
-  ], []);
+    ];
+  }, []);
+
+  const columns = assetType === "stock" ? stockColumns : etfColumns;
 
   const table = useReactTable({
     data: screenerResults,
@@ -1050,44 +1341,70 @@ export default function Screener() {
     a.click(); URL.revokeObjectURL(a.href);
   };
 
+  /* Segmented toggle Actions / ETF — rendu dans le header du filtre */
+  const toggleEl = (
+    <div className="flex rounded-md border border-subtle overflow-hidden flex-shrink-0">
+      {[["stock", "Actions"], ["etf", "ETF"]].map(([type, lbl]) => (
+        <button key={type}
+          onClick={() => { setAssetType(type); clearScreenerResults(); }}
+          className="px-3 py-1.5 text-xs font-semibold transition-all"
+          style={{ background: assetType === type ? "#4f7fff" : "#12121a",
+            color: assetType === type ? "#fff" : "#8888aa" }}>
+          {lbl}
+        </button>
+      ))}
+    </div>
+  );
+
+  /* Toolbar : recherche + colonnes + export — rendu en bas du même card */
+  const toolbarEl = (
+    <div className="flex flex-wrap items-center gap-2 mt-2 pt-2 border-t border-subtle">
+      <div className="relative flex-1 max-w-xs min-w-[180px]">
+        <Search size={12} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted" />
+        <input type="text" placeholder="Rechercher ticker ou nom…"
+          className="w-full pl-7 pr-2 py-1.5 rounded-lg border border-subtle text-xs"
+          style={{ background: "#12121a", color: "#e8e8f0" }}
+          onChange={(e) => debouncedSearch(e.target.value)} />
+      </div>
+      {assetType === "stock" && (
+        <ColumnToggle optCols={OPT_COL_LIST} visible={visibleOptCols} onToggle={toggleOptCol} />
+      )}
+      <button onClick={exportCSV}
+        className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-subtle text-xs text-muted hover:text-dark-text transition-colors">
+        <Download size={13} /> Export CSV
+      </button>
+    </div>
+  );
+
   return (
-    <div className="flex flex-col gap-4">
-      {/* Filter bar — au-dessus du tableau, pleine largeur */}
-      <FilterBar filters={filters} onChange={setFilters} onApply={handleApply} onReset={handleReset} count={screenerCount} loading={screenerLoading} />
+    <div className="flex flex-col gap-3">
+      {/* Header unifié : toggle + filtres + avancé + recherche/colonnes/export */}
+      {assetType === "stock" ? (
+        <StockFilterBar filters={stockFilters} onChange={setStockFilters} onApply={handleApply} onReset={handleReset} count={screenerCount} loading={screenerLoading} leadingSlot={toggleEl} bottomToolbar={toolbarEl} />
+      ) : (
+        <EtfFilterBar filters={etfFilters} onChange={setEtfFilters} taxonomy={etfTaxonomy} onApply={handleApply} onReset={handleReset} count={screenerCount} loading={screenerLoading} leadingSlot={toggleEl} bottomToolbar={toolbarEl} />
+      )}
 
       {/* Table — pleine largeur */}
-      <div className="flex flex-col gap-4 min-w-0">
-        <div className="flex items-center gap-3">
-          <div className="relative flex-1 max-w-sm">
-            <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
-            <input type="text" placeholder="Rechercher ticker ou nom…"
-              className="w-full pl-9 pr-3 py-2 rounded-lg border border-subtle text-sm"
-              style={{ background: "#12121a", color: "#e8e8f0" }}
-              onChange={(e) => debouncedSearch(e.target.value)} />
-          </div>
-          <button onClick={exportCSV}
-            className="flex items-center gap-2 px-3 py-2 rounded-lg border border-subtle text-sm text-muted hover:text-dark-text transition-colors">
-            <Download size={15} /> Export CSV
-          </button>
-        </div>
+      <div className="flex flex-col gap-3 min-w-0">
 
         <div className="card p-0 overflow-hidden">
           <div className="overflow-x-auto">
-            <table className="w-full text-sm">
+            <table className="w-full text-xs">
               <thead>
                 {table.getHeaderGroups().map((hg) => (
                   <tr key={hg.id} style={{ borderBottom: "1px solid #2a2a3d", background: "#0d0d15" }}>
                     {hg.headers.map((h) => (
                       <th key={h.id}
-                        className="px-4 py-3 text-left text-xs text-muted uppercase tracking-wider font-medium whitespace-nowrap"
+                        className="px-2 py-2 text-left text-[10px] text-muted uppercase tracking-wider font-medium whitespace-nowrap"
                         onClick={h.column.getToggleSortingHandler()}
                         style={{ cursor: h.column.getCanSort() ? "pointer" : "default" }}>
-                        <div className="flex items-center gap-1">
+                        <div className="flex items-center gap-0.5">
                           {flexRender(h.column.columnDef.header, h.getContext())}
                           {h.column.getCanSort() && (
-                            h.column.getIsSorted() === "asc"  ? <ChevronUp size={12} /> :
-                            h.column.getIsSorted() === "desc" ? <ChevronDown size={12} /> :
-                            <ChevronsUpDown size={12} className="opacity-40" />
+                            h.column.getIsSorted() === "asc"  ? <ChevronUp size={10} /> :
+                            h.column.getIsSorted() === "desc" ? <ChevronDown size={10} /> :
+                            <ChevronsUpDown size={10} className="opacity-40" />
                           )}
                         </div>
                       </th>
@@ -1099,7 +1416,7 @@ export default function Screener() {
                 {screenerLoading ? (
                   Array.from({ length: 5 }).map((_, i) => (
                     <tr key={i} style={{ borderBottom: "1px solid #2a2a3d" }}>
-                      {columns.map((_, j) => <td key={j} className="px-4 py-3"><div className="skeleton h-4 w-20" /></td>)}
+                      {columns.map((_, j) => <td key={j} className="px-2 py-2"><div className="skeleton h-3 w-16" /></td>)}
                     </tr>
                   ))
                 ) : table.getRowModel().rows.length === 0 ? (
@@ -1114,16 +1431,21 @@ export default function Screener() {
                     // Résoudre le ticker yfinance ici pour garantir que le drawer utilise le bon
                     const yfSuffix = COUNTRY_YF_SUFFIX[orig.country] ?? "";
                     const resolvedTicker = orig.yf_ticker || (orig.ticker + yfSuffix);
+                    const isEtf = assetType === "etf";
                     return (
                     <tr key={row.id}
-                      onClick={() => setSelectedStock({ ...orig, ticker: resolvedTicker, display_ticker: orig.ticker })}
+                      onClick={() => {
+                        if (isEtf) setSelectedEtf({ ...orig, display_ticker: orig.ticker });
+                        else       setSelectedStock({ ...orig, ticker: resolvedTicker, display_ticker: orig.ticker });
+                      }}
                       className="hover:bg-white/5 transition-colors cursor-pointer"
                       style={{
                         borderBottom: "1px solid #2a2a3d",
-                        background: selectedStock?.display_ticker === orig.ticker ? "rgba(79,127,255,0.06)" : undefined,
+                        background: (isEtf ? selectedEtf?.ticker : selectedStock?.display_ticker) === orig.ticker
+                          ? "rgba(79,127,255,0.06)" : undefined,
                       }}>
                       {row.getVisibleCells().map((cell) => (
-                        <td key={cell.id} className="px-4 py-2.5 whitespace-nowrap">
+                        <td key={cell.id} className="px-2 py-1.5 whitespace-nowrap">
                           {flexRender(cell.column.columnDef.cell, cell.getContext())}
                         </td>
                       ))}
@@ -1155,6 +1477,9 @@ export default function Screener() {
       {/* Detail drawer */}
       {selectedStock && (
         <StockDetailDrawer stock={selectedStock} onClose={() => setSelectedStock(null)} />
+      )}
+      {selectedEtf && (
+        <EtfDetailDrawer etf={selectedEtf} onClose={() => setSelectedEtf(null)} />
       )}
     </div>
   );

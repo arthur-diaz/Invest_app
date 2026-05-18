@@ -8,6 +8,7 @@ pandas>=2.2.0
 pandas-ta>=0.4.67b0
 yfinance>=0.2.50
 tradingview-screener>=3.0.0
+tradingview-ta>=3.3.0
 scipy>=1.14.0
 pydantic==2.10.3
 pydantic-settings==2.6.1
