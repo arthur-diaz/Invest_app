@@ -6,7 +6,7 @@ from .config import settings
 import os
 
 logger = logging.getLogger(__name__)
-os.makedirs("data", exist_ok=True)
+os.makedirs(os.path.dirname(settings.DATABASE_URL.replace("sqlite+aiosqlite:///", "")), exist_ok=True)
 
 engine = create_async_engine(settings.DATABASE_URL, echo=False)
 AsyncSessionLocal = async_sessionmaker(engine, expire_on_commit=False)

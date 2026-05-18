@@ -1,7 +1,10 @@
+import sys
 import logging
 from contextlib import asynccontextmanager
+from pathlib import Path
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, FileResponse
+from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 
 from .config import settings
@@ -59,3 +62,31 @@ app.include_router(pea.router, prefix="/api")
 @app.get("/api/health")
 async def health():
     return {"status": "ok", "version": "1.0.0"}
+
+
+# ── Servir le frontend (mode bundle PyInstaller) ─────────────────────────────
+def _frontend_dist() -> Path | None:
+    if getattr(sys, "frozen", False):
+        p = Path(sys._MEIPASS) / "frontend" / "dist"
+    else:
+        p = Path(__file__).parent.parent.parent / "frontend" / "dist"
+    return p if p.exists() else None
+
+
+_DIST = _frontend_dist()
+if _DIST:
+    app.mount("/assets", StaticFiles(directory=str(_DIST / "assets")), name="assets")
+
+    @app.get("/", include_in_schema=False)
+    async def serve_root():
+        return FileResponse(str(_DIST / "index.html"))
+
+    @app.get("/{full_path:path}", include_in_schema=False)
+    async def serve_spa(full_path: str):
+        # Ne pas intercepter les routes API
+        if full_path.startswith("api/"):
+            return JSONResponse({"error": "not found"}, status_code=404)
+        candidate = _DIST / full_path
+        if candidate.exists() and candidate.is_file():
+            return FileResponse(str(candidate))
+        return FileResponse(str(_DIST / "index.html"))
