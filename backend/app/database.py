@@ -212,5 +212,8 @@ async def _migrate(conn):
 async def init_db():
     async with engine.begin() as conn:
         from . import models  # noqa: F401
-        await _migrate(conn)
+        # Les migrations manuelles utilisent du SQL SQLite (PRAGMA, sqlite_master).
+        # Sur PostgreSQL (Render prod), create_all suffit pour créer le schéma.
+        if "sqlite" in settings.DATABASE_URL:
+            await _migrate(conn)
         await conn.run_sync(Base.metadata.create_all)
