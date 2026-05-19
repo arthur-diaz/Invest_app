@@ -5,15 +5,14 @@ import math
 import os
 import re
 from typing import Optional
-import diskcache
 import pandas as pd
 import yfinance as yf
 from ..config import settings
+from .cache import cache as _cache
 
 logger = logging.getLogger(__name__)
 
 os.makedirs(settings.CACHE_DIR, exist_ok=True)
-_cache = diskcache.Cache(settings.CACHE_DIR)
 
 
 def _v(val):
@@ -36,12 +35,11 @@ def _cache_key(method: str, ticker: str, **params) -> str:
 
 
 def _cached(key: str, ttl: int, fn):
-    if key in _cache:
-        logger.debug("Cache HIT: %s", key)
-        return _cache[key]
-    logger.debug("Cache MISS: %s", key)
+    cached_val = _cache.get(key)
+    if cached_val is not None:
+        return cached_val
     result = fn()
-    _cache.set(key, result, expire=ttl)
+    _cache.set(key, result, ttl)
     return result
 
 

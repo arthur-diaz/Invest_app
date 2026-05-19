@@ -18,7 +18,7 @@ import {
   getPortfolios, createPortfolio, deletePortfolio, setDefaultPortfolio,
 } from "../api/client.js";
 import KPICard from "../components/ui/KPICard.jsx";
-import SensitivityTable from "../components/ui/SensitivityTable.jsx";
+import SensitivityTable from "../components/charts/SensitivityTable.jsx";
 import PortfolioHistoryChart from "../components/charts/PortfolioHistoryChart.jsx";
 
 /* ── Formatters ─────────────────────────────────────────────────────────────*/

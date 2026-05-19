@@ -4,7 +4,7 @@ import {
   getWatchlistGroups, createWatchlistGroup, deleteWatchlistGroup,
   getGroupItems, addItemToGroup, removeItemFromGroup, searchTicker,
 } from "../api/client.js";
-import StockDetailDrawer from "../components/stock/StockDetailDrawer.jsx";
+import DetailDrawer from "../components/screener/DetailDrawer.jsx";
 
 /* ── Formatters ──────────────────────────────────────────────────────────── */
 const fmtP   = (v) => v == null ? "—" : Number(v).toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -373,8 +373,9 @@ export default function Watchlist() {
       )}
 
       {selectedStock && (
-        <StockDetailDrawer
-          stock={selectedStock}
+        <DetailDrawer
+          asset={selectedStock}
+          asset_type="stock"
           onClose={() => setSelectedStock(null)}
           extraActions={
             <button

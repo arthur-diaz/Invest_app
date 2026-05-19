@@ -1,3 +1,8 @@
+// Re-exports domaine (nouveau code)
+export { useThemeStore }     from './themeStore.js';
+export { usePortfolioStore } from './portfolioStore.js';
+export { useScreenerStore }  from './screenerStore.js';
+
 import { create } from "zustand";
 import {
   getPositions,
@@ -9,6 +14,7 @@ import {
   screenEtfs,
 } from "../api/client.js";
 
+// useAppStore conservé pour la compatibilité avec les pages existantes
 export const useAppStore = create((set, get) => ({
   // Sidebar
   sidebarOpen: true,

@@ -6,8 +6,8 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from .config import settings
 from .database import init_db
-from .routers import market, screener, portfolio, pea
-from .routers import portfolios as portfolios_router
+from .routers import market, screener, pea
+from .routers import portfolios as portfolios_module
 
 logging.basicConfig(
     level=getattr(logging, settings.LOG_LEVEL, logging.INFO),
@@ -51,11 +51,11 @@ async def global_exception_handler(request: Request, exc: Exception):
 
 app.include_router(market.router, prefix="/api")
 app.include_router(screener.router, prefix="/api")
-app.include_router(portfolio.router, prefix="/api")
-app.include_router(portfolios_router.router, prefix="/api")
+app.include_router(portfolios_module.portfolios_router, prefix="/api")
+app.include_router(portfolios_module.portfolio_router, prefix="/api")
 app.include_router(pea.router, prefix="/api")
 
 
 @app.get("/api/health")
 async def health():
-    return {"status": "ok", "version": "1.0.0"}
+    return {"status": "ok", "environment": settings.ENVIRONMENT}

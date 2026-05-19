@@ -1,15 +1,18 @@
 from pydantic_settings import BaseSettings
-from typing import List
+from functools import lru_cache
+from typing import List, Optional
 import json
 
 
 class Settings(BaseSettings):
     DATABASE_URL: str = "sqlite+aiosqlite:///./data/invest.db"
+    REDIS_URL: Optional[str] = None
     CACHE_DIR: str = "./data/cache"
     CACHE_TTL_PRICES: int = 900
     CACHE_TTL_FUNDAMENTALS: int = 86400
     CORS_ORIGINS: List[str] = ["http://localhost:5173"]
     LOG_LEVEL: str = "INFO"
+    ENVIRONMENT: str = "development"
 
     class Config:
         env_file = ".env"
@@ -25,4 +28,10 @@ class Settings(BaseSettings):
         return v
 
 
-settings = Settings()
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()
+
+
+# Backward-compat alias — préférer get_settings() dans le nouveau code
+settings = get_settings()

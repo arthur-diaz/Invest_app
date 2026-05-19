@@ -2,13 +2,19 @@ import logging
 from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession, async_sessionmaker
 from sqlalchemy.orm import DeclarativeBase
 from sqlalchemy import text
-from .config import settings
+from .config import get_settings
 import os
 
 logger = logging.getLogger(__name__)
+settings = get_settings()
 os.makedirs("data", exist_ok=True)
 
-engine = create_async_engine(settings.DATABASE_URL, echo=False)
+_connect_args = {"check_same_thread": False} if "sqlite" in settings.DATABASE_URL else {}
+engine = create_async_engine(
+    settings.DATABASE_URL,
+    echo=(settings.ENVIRONMENT == "development"),
+    connect_args=_connect_args,
+)
 AsyncSessionLocal = async_sessionmaker(engine, expire_on_commit=False)
 
 

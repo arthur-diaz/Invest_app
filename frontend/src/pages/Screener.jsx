@@ -22,9 +22,7 @@ import {
   getWatchlistGroups, addItemToGroup, createWatchlistGroup,
   getEtfTaxonomy,
 } from "../api/client.js";
-import { debounce } from "../utils/debounce.js";
-import StockDetailDrawer from "../components/stock/StockDetailDrawer.jsx";
-import EtfDetailDrawer  from "../components/stock/EtfDetailDrawer.jsx";
+import DetailDrawer from "../components/screener/DetailDrawer.jsx";
 
 /* ─── Formatters ─────────────────────────────────────────────────────────── */
 const fmtPrice = (v) => v == null ? "—" : Number(v).toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -1168,7 +1166,7 @@ export default function Screener() {
     getEtfTaxonomy().then(setEtfTaxonomy).catch(() => {});
   }, []);
 
-  const debouncedSearch = useCallback(debounce((val) => setGlobalFilter(val), 300), []);
+  const debouncedSearch = useCallback((val) => setGlobalFilter(val), []);
 
   const handleStockApply = () => {
     const params = { ...stockFilters };
@@ -1476,10 +1474,10 @@ export default function Screener() {
 
       {/* Detail drawer */}
       {selectedStock && (
-        <StockDetailDrawer stock={selectedStock} onClose={() => setSelectedStock(null)} />
+        <DetailDrawer asset={selectedStock} asset_type="stock" onClose={() => setSelectedStock(null)} />
       )}
       {selectedEtf && (
-        <EtfDetailDrawer etf={selectedEtf} onClose={() => setSelectedEtf(null)} />
+        <DetailDrawer asset={selectedEtf} asset_type="etf" onClose={() => setSelectedEtf(null)} />
       )}
     </div>
   );
