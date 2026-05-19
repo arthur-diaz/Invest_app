@@ -10,6 +10,6 @@ COPY pyproject.toml .
 RUN pip install --no-cache-dir .
 
 COPY app/ ./app/
-COPY data/pea_eligible.json ./data/
+COPY data/ ./data/
 
 CMD ["sh", "-c", "uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}"]
