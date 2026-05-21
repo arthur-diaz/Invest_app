@@ -13,6 +13,7 @@ class Settings(BaseSettings):
     CORS_ORIGINS: List[str] = ["http://localhost:5173"]
     LOG_LEVEL: str = "INFO"
     ENVIRONMENT: str = "development"
+    FRED_API_KEY: Optional[str] = None
 
     class Config:
         env_file = ".env"
