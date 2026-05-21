@@ -1,12 +1,14 @@
 """
-Service macroéconomique.
+Service macroéconomique — v2.
 Sources :
-  - FRED API  : inflation, PIB, chômage, taux directeurs (mensuel/trimestriel)
+  - FRED API  : inflation (YoY), PIB, chômage, taux directeurs,
+                yield curve, CAPE Shiller, spreads crédit, TED spread
   - BCE API   : taux directeur BCE officiel
-  - yfinance  : taux obligataires, VIX, DXY, matières premières (temps réel)
+  - yfinance  : taux obligataires, VIX, DXY, devises, matières premières
+
 Cache TTL :
-  - 30min  → données de marché (VIX, taux oblig, matières premières)
-  - 4h     → données FRED (mises à jour mensuelles/trimestrielles)
+  - 30min  → données de marché (yfinance)
+  - 4h     → données FRED pays (mises à jour mensuelles/trimestrielles)
   - 6h     → données BCE
 """
 import logging
@@ -34,8 +36,15 @@ COUNTRIES = {
 }
 
 # ── Séries FRED ───────────────────────────────────────────────────────────────
+# transform :
+#   "yoy_monthly"    → pct_change(12)*100  (indices CPI mensuels)
+#   "yoy_quarterly"  → pct_change(4)*100   (indices PIB trimestriels)
+#   "direct"         → valeurs brutes déjà en %
+
 FRED_SERIES = {
+    # Inflation IPC — indices bruts → on calcule le YoY mensuel
     "inflation": {
+        "_transform": "yoy_monthly",
         "USA": "CPIAUCSL",
         "FRA": "FRACPIALLMINMEI",
         "DEU": "DEUCPIALLMINMEI",
@@ -45,7 +54,9 @@ FRED_SERIES = {
         "GBR": "GBRCPIALLMINMEI",
         "CHN": "CHNCPIALLMINMEI",
     },
+    # Chômage — déjà en %
     "unemployment": {
+        "_transform": "direct",
         "USA": "UNRATE",
         "FRA": "LRHUTTTTFRM156S",
         "DEU": "LRHUTTTTDEM156S",
@@ -55,9 +66,11 @@ FRED_SERIES = {
         "GBR": "LRHUTTTTGBM156S",
         "CHN": "LRHUTTTTCNM156S",
     },
+    # PIB — USA = taux annualisé direct ; autres = index trimestriel → YoY
     "gdp_growth": {
-        "USA": "A191RL1Q225SBEA",
-        "FRA": "CLVMNACSCAB1GQFR",
+        "_transform": "mixed",     # USA direct, autres yoy_quarterly
+        "USA": "A191RL1Q225SBEA",  # Real GDP growth rate — direct
+        "FRA": "CLVMNACSCAB1GQFR", # index
         "DEU": "CLVMNACSCAB1GQDE",
         "ITA": "CLVMNACSCAB1GQIT",
         "JPN": "JPNRGDPEXP",
@@ -65,7 +78,9 @@ FRED_SERIES = {
         "GBR": "CLVMNACSCAB1GQUK",
         "CHN": "CHNGDPNQDSMEI",
     },
+    # Taux directeurs — déjà en %
     "policy_rate": {
+        "_transform": "direct",
         "USA": "FEDFUNDS",
         "FRA": "ECBDFR",
         "DEU": "ECBDFR",
@@ -75,24 +90,74 @@ FRED_SERIES = {
         "GBR": "IUDSOIA",
         "CHN": "IRSTCB01CNM156N",
     },
+    # PMI manufacturier — uniquement USA (FRED n'a pas les PMI nationaux non-US)
+    "pmi_manufacturing": {
+        "_transform": "direct",
+        "USA": "ISMMFG",   # ISM Manufacturing PMI
+    },
+    # Confiance consommateurs (OECD)
+    "consumer_confidence": {
+        "_transform": "direct",
+        "USA": "UMCSENT",
+        "FRA": "CSCICP03FRM665S",
+        "DEU": "CSCICP03DEM665S",
+        "ITA": "CSCICP03ITM665S",
+        "JPN": "CSCICP03JPM665S",
+        "CAN": "CSCICP03CAM665S",
+        "GBR": "CSCICP03GBM665S",
+    },
+    # Signaux globaux USA uniquement
+    "yield_curve": {
+        "_transform": "direct",
+        "USA": "T10Y2Y",          # Spread 10Y-2Y (déjà calculé par FRED)
+    },
+    "cape_shiller": {
+        "_transform": "direct",
+        "USA": "CAPE",
+    },
+    "credit_spread_hy": {
+        "_transform": "direct",
+        "USA": "BAMLH0A0HYM2",    # ICE BofA US High Yield OAS
+    },
+    "credit_spread_ig": {
+        "_transform": "direct",
+        "USA": "BAMLC0A0CM",      # ICE BofA US Corporate OAS
+    },
+    "ted_spread": {
+        "_transform": "direct",
+        "USA": "TEDRATE",
+    },
 }
 
 # ── Tickers yfinance ──────────────────────────────────────────────────────────
 MARKET_TICKERS = {
-    "bond_us_10y": {"ticker": "^TNX",        "label": "US 10Y",   "unit": "%"},
-    "bond_de_10y": {"ticker": "^DE10YT=RR",  "label": "DE 10Y",   "unit": "%"},
-    "bond_fr_10y": {"ticker": "^FCHI",        "label": "FR 10Y",   "unit": "%"},
-    "bond_uk_10y": {"ticker": "^TMBMKGB-10Y","label": "UK 10Y",   "unit": "%"},
-    "bond_jp_10y": {"ticker": "^JGBL",        "label": "JP 10Y",   "unit": "%"},
-    "vix":         {"ticker": "^VIX",         "label": "VIX",      "unit": ""},
-    "dxy":         {"ticker": "DX-Y.NYB",     "label": "DXY",      "unit": ""},
-    "oil_brent":   {"ticker": "BZ=F",         "label": "Brent",    "unit": "$"},
-    "oil_wti":     {"ticker": "CL=F",         "label": "WTI",      "unit": "$"},
-    "gold":        {"ticker": "GC=F",         "label": "Or",       "unit": "$"},
-    "gas":         {"ticker": "NG=F",         "label": "Gaz nat.", "unit": "$"},
-    "btc":         {"ticker": "BTC-USD",      "label": "Bitcoin",  "unit": "$"},
+    # Taux obligataires 10 ans
+    "bond_us_10y": {"ticker": "^TNX",          "label": "US 10Y",   "unit": "%"},
+    "bond_us_2y":  {"ticker": "^IRX",          "label": "US 2Y",    "unit": "%"},
+    "bond_de_10y": {"ticker": "^DE10YT=RR",    "label": "DE 10Y",   "unit": "%"},
+    "bond_fr_10y": {"ticker": "^TMBMKFR-10Y",  "label": "FR 10Y",   "unit": "%"},
+    "bond_uk_10y": {"ticker": "^TMBMKGB-10Y",  "label": "UK 10Y",   "unit": "%"},
+    "bond_jp_10y": {"ticker": "^JGBL",         "label": "JP 10Y",   "unit": "%"},
+    # Sentiment
+    "vix":         {"ticker": "^VIX",          "label": "VIX",      "unit": ""},
+    "dxy":         {"ticker": "DX-Y.NYB",      "label": "DXY",      "unit": ""},
+    # Devises majeures
+    "eurusd":      {"ticker": "EURUSD=X",      "label": "EUR/USD",  "unit": ""},
+    "usdjpy":      {"ticker": "USDJPY=X",      "label": "USD/JPY",  "unit": ""},
+    "gbpusd":      {"ticker": "GBPUSD=X",      "label": "GBP/USD",  "unit": ""},
+    "usdcny":      {"ticker": "USDCNY=X",      "label": "USD/CNY",  "unit": ""},
+    "usdchf":      {"ticker": "USDCHF=X",      "label": "USD/CHF",  "unit": ""},
+    "usdcad":      {"ticker": "USDCAD=X",      "label": "USD/CAD",  "unit": ""},
+    # Matières premières
+    "oil_brent":   {"ticker": "BZ=F",          "label": "Brent",    "unit": "$"},
+    "oil_wti":     {"ticker": "CL=F",          "label": "WTI",      "unit": "$"},
+    "gold":        {"ticker": "GC=F",          "label": "Or",       "unit": "$"},
+    "gas":         {"ticker": "NG=F",          "label": "Gaz nat.", "unit": "$"},
+    "btc":         {"ticker": "BTC-USD",       "label": "Bitcoin",  "unit": "$"},
 }
 
+
+# ── Helpers séries FRED ───────────────────────────────────────────────────────
 
 def _series_to_list(series: pd.Series, limit: int = 120) -> list[dict]:
     result = []
@@ -104,19 +169,33 @@ def _series_to_list(series: pd.Series, limit: int = 120) -> list[dict]:
     return result
 
 
-async def _fetch_fred_series(series_id: str, limit: int = 120) -> list[dict]:
+def _series_to_yoy(series: pd.Series, periods: int, limit: int = 60) -> list[dict]:
+    """Calcule la variation YoY (periods=12 mensuel, 4 trimestriel)."""
+    yoy = series.pct_change(periods=periods) * 100
+    return _series_to_list(yoy.dropna(), limit)
+
+
+async def _fetch_fred(series_id: str, transform: str = "direct", limit: int = 120) -> list[dict]:
+    """Récupère une série FRED avec le transform demandé."""
     def _sync():
         from fredapi import Fred
-        fred = Fred(api_key=settings.FRED_API_KEY)
-        return _series_to_list(fred.get_series(series_id), limit)
+        s = Fred(api_key=settings.FRED_API_KEY).get_series(series_id)
+        if transform == "yoy_monthly":
+            return _series_to_yoy(s, 12, limit)
+        if transform == "yoy_quarterly":
+            return _series_to_yoy(s, 4, limit)
+        return _series_to_list(s, limit)
 
     loop = asyncio.get_event_loop()
     return await loop.run_in_executor(None, _sync)
 
 
+# ── Données pays ──────────────────────────────────────────────────────────────
+
 async def get_countries_data() -> dict:
-    """Inflation, chômage, PIB, taux directeurs pour G7 + Chine. TTL : 4h"""
-    cache_key = cache.make_key("macro_countries_fred")
+    """Inflation (YoY), chômage, PIB, taux directeurs, PMI, confiance. TTL : 4h"""
+    # v2 dans la clé pour invalider le cache de l'ancienne version
+    cache_key = cache.make_key("macro_countries_fred_v2")
     cached = cache.get(cache_key)
     if cached:
         return cached
@@ -125,23 +204,27 @@ async def get_countries_data() -> dict:
         logger.warning("FRED_API_KEY non configurée — données pays indisponibles")
         return {}
 
-    # Construire toutes les tâches
     task_keys, task_coros = [], []
     for indicator, country_map in FRED_SERIES.items():
+        transform = country_map.get("_transform", "direct")
         for country_code, series_id in country_map.items():
+            if country_code.startswith("_") or series_id is None:
+                continue
+            # PIB : USA = direct, autres = yoy_quarterly
+            if indicator == "gdp_growth":
+                t = "direct" if country_code == "USA" else "yoy_quarterly"
+            else:
+                t = transform
             task_keys.append(f"{indicator}__{country_code}")
-            task_coros.append(_fetch_fred_series(series_id, limit=120))
+            task_coros.append(_fetch_fred(series_id, transform=t, limit=120))
 
-    # Exécuter par batch de 10 pour ne pas saturer FRED
     results_raw: dict[str, list] = {}
     for i in range(0, len(task_coros), 10):
-        batch_results = await asyncio.gather(
-            *task_coros[i:i+10], return_exceptions=True
-        )
-        for k, r in zip(task_keys[i:i+10], batch_results):
+        batch = await asyncio.gather(*task_coros[i:i+10], return_exceptions=True)
+        for k, r in zip(task_keys[i:i+10], batch):
             results_raw[k] = r if isinstance(r, list) else []
 
-    # Restructurer par pays
+    # Structurer par pays
     countries_data = {}
     for code, info in COUNTRIES.items():
         countries_data[code] = {
@@ -152,16 +235,18 @@ async def get_countries_data() -> dict:
         for indicator in FRED_SERIES:
             series = results_raw.get(f"{indicator}__{code}", [])
             countries_data[code][indicator]              = series
-            countries_data[code][f"{indicator}_latest"] = series[-1]["value"]  if series           else None
-            countries_data[code][f"{indicator}_prev"]   = series[-2]["value"]  if len(series) >= 2 else None
+            countries_data[code][f"{indicator}_latest"] = series[-1]["value"] if series           else None
+            countries_data[code][f"{indicator}_prev"]   = series[-2]["value"] if len(series) >= 2 else None
 
     cache.set(cache_key, countries_data, 14400)  # 4h
     return countries_data
 
 
+# ── Indicateurs de marché ─────────────────────────────────────────────────────
+
 async def get_market_indicators() -> dict:
-    """VIX, DXY, taux obligataires, matières premières. TTL : 30min"""
-    cache_key = cache.make_key("macro_market")
+    """VIX, DXY, devises, taux obligataires, matières premières. TTL : 30min"""
+    cache_key = cache.make_key("macro_market_v2")
     cached = cache.get(cache_key)
     if cached:
         return cached
@@ -187,9 +272,26 @@ async def get_market_indicators() -> dict:
             logger.warning(f"yfinance macro [{name}]: {e}")
             result[name] = None
 
+    # Spread 2Y-10Y (courbe des taux en temps réel)
+    us10 = result.get("bond_us_10y")
+    us2  = result.get("bond_us_2y")
+    if us10 and us2:
+        spread = us10["value"] - us2["value"]
+        result["yield_curve_spread"] = {
+            "value":        round(spread, 3),
+            "change":       0,
+            "change_pct":   0,
+            "label":        "Spread 10Y-2Y",
+            "unit":         "%",
+            "signal":       "inverted" if spread < 0 else "normal",
+            "signal_label": "⚠️ Courbe inversée" if spread < 0 else "✅ Courbe normale",
+        }
+
     cache.set(cache_key, result, 1800)  # 30min
     return result
 
+
+# ── BCE ───────────────────────────────────────────────────────────────────────
 
 async def _fetch_ecb_rate() -> list[dict]:
     url = (
@@ -202,19 +304,14 @@ async def _fetch_ecb_rate() -> list[dict]:
             r = await client.get(url, headers={"Accept": "application/json"})
             r.raise_for_status()
             data = r.json()
-
         series  = data["dataSets"][0]["series"]
         obs     = list(series.values())[0]["observations"]
         periods = data["structure"]["dimensions"]["observation"][0]["values"]
-
-        result = []
-        for idx, period_info in enumerate(periods):
-            str_idx = str(idx)
-            if str_idx in obs and obs[str_idx][0] is not None:
-                result.append({
-                    "date":  period_info["id"],
-                    "value": round(float(obs[str_idx][0]), 3),
-                })
+        result  = []
+        for idx, p in enumerate(periods):
+            si = str(idx)
+            if si in obs and obs[si][0] is not None:
+                result.append({"date": p["id"], "value": round(float(obs[si][0]), 3)})
         return sorted(result, key=lambda x: x["date"])
     except Exception as e:
         logger.warning(f"BCE API error: {e}")
@@ -222,33 +319,48 @@ async def _fetch_ecb_rate() -> list[dict]:
 
 
 async def get_ecb_data() -> dict:
-    """Taux BCE. TTL : 6h"""
     cache_key = cache.make_key("macro_ecb")
     cached = cache.get(cache_key)
     if cached:
         return cached
-
     ecb_rate = await _fetch_ecb_rate()
     result = {
         "rate_history": ecb_rate,
-        "rate_current": ecb_rate[-1]["value"]  if ecb_rate           else None,
-        "rate_prev":    ecb_rate[-2]["value"]  if len(ecb_rate) >= 2 else None,
+        "rate_current": ecb_rate[-1]["value"] if ecb_rate           else None,
+        "rate_prev":    ecb_rate[-2]["value"] if len(ecb_rate) >= 2 else None,
     }
-    cache.set(cache_key, result, 21600)  # 6h
+    cache.set(cache_key, result, 21600)
     return result
 
 
+# ── Overview principal ────────────────────────────────────────────────────────
+
 async def get_macro_overview() -> dict:
-    """Endpoint principal — toutes les données en parallèle."""
+    """Toutes les données en parallèle + signaux avancés agrégés."""
     market, countries, ecb = await asyncio.gather(
         get_market_indicators(),
         get_countries_data(),
         get_ecb_data(),
         return_exceptions=True,
     )
+
+    m = market    if not isinstance(market,    Exception) else {}
+    c = countries if not isinstance(countries, Exception) else {}
+
+    usa = c.get("USA", {})
+    global_signals = {
+        "yield_curve":  m.get("yield_curve_spread"),
+        "cape_shiller": usa.get("cape_shiller_latest"),
+        "hy_spread":    usa.get("credit_spread_hy_latest"),
+        "ig_spread":    usa.get("credit_spread_ig_latest"),
+        "ted_spread":   usa.get("ted_spread_latest"),
+        "vix":          m.get("vix", {}).get("value") if m.get("vix") else None,
+    }
+
     return {
-        "market":     market    if not isinstance(market,    Exception) else {},
-        "countries":  countries if not isinstance(countries, Exception) else {},
-        "ecb":        ecb       if not isinstance(ecb,       Exception) else {},
-        "updated_at": datetime.now(timezone.utc).isoformat(),
+        "market":         m,
+        "countries":      c,
+        "ecb":            ecb if not isinstance(ecb, Exception) else {},
+        "global_signals": global_signals,
+        "updated_at":     datetime.now(timezone.utc).isoformat(),
     }
