@@ -399,15 +399,6 @@ export default function Macro() {
                 color={C.amber}
               />
             )}
-            {gs.cape_shiller != null && (
-              <HeroKpi
-                label="P/E S&P 500 (TTM)"
-                value={Number(gs.cape_shiller).toFixed(1)}
-                color={gs.cape_shiller > 25 ? C.red : gs.cape_shiller > 18 ? C.amber : C.green}
-                signal={gs.cape_shiller > 25 ? "neg" : gs.cape_shiller > 18 ? "neutral" : "pos"}
-                tooltip="P/E trailing 12 mois du S&P 500 (via SPY). Historiquement : <15 = bon marché, 15-20 = neutre, >25 = cher."
-              />
-            )}
           </div>
         </div>
       )}
