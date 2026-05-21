@@ -143,9 +143,9 @@ export default function StockDetail() {
           {loading
             ? Array.from({ length: 4 }).map((_, i) => <SkeletonCard key={i} />)
             : technical && <>
-                <KPICard label="RSI 14"  value={lastBar.RSI_14?.toFixed(1)  ?? '—'} />
-                <KPICard label="SMA 50"  value={formatPrice(lastBar.SMA_50,  '')} />
-                <KPICard label="SMA 200" value={formatPrice(lastBar.SMA_200, '')} />
+                <KPICard label="RSI 14"   value={lastBar.RSI_14  != null ? Number(lastBar.RSI_14).toFixed(1)  : '—'} />
+                <KPICard label="SMA 50"   value={lastBar.SMA_50  != null ? Number(lastBar.SMA_50).toFixed(2)  : '—'} />
+                <KPICard label="SMA 200"  value={lastBar.SMA_200 != null ? Number(lastBar.SMA_200).toFixed(2) : '—'} />
                 <KPICard label="Tendance" value={technical.signals?.trend ?? '—'} />
               </>
           }

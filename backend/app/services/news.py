@@ -1,31 +1,13 @@
 import logging
 import asyncio
+import urllib.parse
 from datetime import datetime, timezone
 from .cache import cache
 
 logger = logging.getLogger(__name__)
 
-RSS_FEEDS = {
-    "boursorama": {
-        "url": "https://www.boursorama.com/bourse/actualites/rss/",
-        "source": "Boursorama",
-        "lang": "fr",
-    },
-    "bfm_bourse": {
-        "url": "https://bfmbusiness.bfmtv.com/rss/info/flux-rss/flux-toutes-les-actualites/",
-        "source": "BFM Business",
-        "lang": "fr",
-    },
-    "lesechos": {
-        "url": "https://www.lesechos.fr/rss/rss_finance.xml",
-        "source": "Les Echos",
-        "lang": "fr",
-    },
-    "reuters": {
-        "url": "https://feeds.reuters.com/reuters/businessNews",
-        "source": "Reuters",
-        "lang": "en",
-    },
+# Flux statiques généraux (sources EN fiables)
+RSS_FEEDS_STATIC = {
     "bloomberg": {
         "url": "https://feeds.bloomberg.com/markets/news.rss",
         "source": "Bloomberg",
@@ -72,22 +54,47 @@ def _entry_matches_ticker(entry: dict, ticker: str, company_name: str | None) ->
     if company_name:
         words = [w for w in company_name.split() if len(w) > 3]
         search_terms.extend(words[:2])
-
     text = (
         (entry.get("title") or "") + " " +
         (entry.get("summary") or "") +
         (entry.get("description") or "")
     ).lower()
-
     return any(term.lower() in text for term in search_terms)
 
 
-async def _fetch_rss_feed(feed_name: str, feed_config: dict) -> list[dict]:
+def _google_news_url(ticker: str, company_name: str | None, lang: str) -> str:
+    """
+    Construit une URL Google News RSS ciblée sur le ticker/entreprise.
+    Ex: https://news.google.com/rss/search?q=LVMH+MC&hl=fr&gl=FR&ceid=FR:fr
+    """
+    ticker_short = ticker.split(".")[0]
+    parts = [ticker_short]
+    if company_name:
+        first = [w for w in company_name.split() if len(w) > 3]
+        if first:
+            parts.append(first[0])
+    query = urllib.parse.quote(" ".join(parts[:2]))
+
+    hl   = "fr" if lang == "fr" else "en"
+    gl   = "FR" if lang == "fr" else "US"
+    ceid = f"{gl}:{hl}"
+    return f"https://news.google.com/rss/search?q={query}&hl={hl}&gl={gl}&ceid={ceid}"
+
+
+async def _fetch_rss_feed(
+    feed_name: str,
+    feed_config: dict,
+    all_direct: bool = False,
+) -> list[dict]:
+    """
+    Récupère et parse un flux RSS.
+    all_direct=True : toutes les entrées sont marquées 'direct' (ex: Google News déjà filtré).
+    """
     try:
         import feedparser
         import httpx
 
-        async with httpx.AsyncClient(timeout=10) as client:
+        async with httpx.AsyncClient(timeout=10, follow_redirects=True) as client:
             response = await client.get(
                 feed_config["url"],
                 headers={"User-Agent": "Mozilla/5.0 InvestApp/1.0"},
@@ -98,16 +105,18 @@ async def _fetch_rss_feed(feed_name: str, feed_config: dict) -> list[dict]:
         feed = feedparser.parse(content)
         items = []
         for entry in feed.entries[:30]:
+            title = entry.get("title", "").strip()
             items.append({
-                "title":        entry.get("title", "").strip(),
+                "title":        title,
                 "summary":      entry.get("summary") or entry.get("description"),
                 "url":          entry.get("link", ""),
                 "source":       feed_config["source"],
                 "lang":         feed_config["lang"],
                 "published_at": _parse_date(entry),
-                "sentiment":    compute_sentiment(entry.get("title", "")),
+                "sentiment":    compute_sentiment(title),
                 "thumbnail":    None,
                 "feed":         feed_name,
+                "relevance":    "direct" if all_direct else "general",
             })
         return items
 
@@ -121,14 +130,21 @@ async def get_news(
     company_name: str | None = None,
     limit: int = 30,
 ) -> list[dict]:
-    cache_key = cache.make_key("news", ticker, limit)
+    """
+    Retourne les news fusionnées :
+    1. yfinance — news directes ticker (EN)
+    2. Google News FR — recherche ticker/entreprise (FR, toutes directes)
+    3. Google News EN — recherche ticker/entreprise (EN, toutes directes)
+    4. Bloomberg — feed général (EN, filtrées par pertinence)
+    """
+    cache_key = cache.make_key("news", ticker, company_name or "", limit)
     cached = cache.get(cache_key)
     if cached:
         return cached
 
     news_items = []
 
-    # --- yfinance : news directement liées au ticker ---
+    # --- 1. yfinance ---
     try:
         import yfinance as yf
         yf_news = yf.Ticker(ticker).news or []
@@ -141,7 +157,6 @@ async def get_news(
                     thumbnail = resolutions[len(resolutions) // 2].get("url")
             except Exception:
                 pass
-
             news_items.append({
                 "title":        title,
                 "summary":      item.get("summary"),
@@ -158,16 +173,30 @@ async def get_news(
     except Exception as e:
         logger.warning(f"yfinance news error [{ticker}]: {e}")
 
-    # --- RSS feeds en parallèle ---
+    # --- 2+3. Google News FR + EN (dynamique, résultats déjà filtrés par la recherche) ---
+    gn_fr = {"url": _google_news_url(ticker, company_name, "fr"), "source": "Google News", "lang": "fr"}
+    gn_en = {"url": _google_news_url(ticker, company_name, "en"), "source": "Google News", "lang": "en"}
+
+    # --- 4. Flux statiques généraux ---
+    static_tasks = [
+        _fetch_rss_feed(name, cfg, all_direct=False)
+        for name, cfg in RSS_FEEDS_STATIC.items()
+    ]
+
     rss_results = await asyncio.gather(
-        *[_fetch_rss_feed(name, cfg) for name, cfg in RSS_FEEDS.items()],
+        _fetch_rss_feed("google_fr", gn_fr, all_direct=True),
+        _fetch_rss_feed("google_en", gn_en, all_direct=True),
+        *static_tasks,
         return_exceptions=True,
     )
-    for result in rss_results:
+
+    for i, result in enumerate(rss_results):
         if not isinstance(result, list):
             continue
+        is_static = i >= 2
         for item in result:
-            item["relevance"] = "direct" if _entry_matches_ticker(item, ticker, company_name) else "general"
+            if is_static:
+                item["relevance"] = "direct" if _entry_matches_ticker(item, ticker, company_name) else "general"
             news_items.append(item)
 
     # Déduplication par titre
@@ -179,11 +208,14 @@ async def get_news(
             unique.append(item)
 
     # Tri : directes d'abord, puis date décroissante
-    unique.sort(key=lambda x: (0 if x["relevance"] == "direct" else 1, x["published_at"]), reverse=True)
+    unique.sort(
+        key=lambda x: (0 if x["relevance"] == "direct" else 1, x["published_at"]),
+        reverse=True,
+    )
 
     direct  = [x for x in unique if x["relevance"] == "direct"][:20]
     general = [x for x in unique if x["relevance"] == "general"][:10]
     final   = direct + general
 
-    cache.set(cache_key, final, 1800)  # 30 min
+    cache.set(cache_key, final, 1800)
     return final

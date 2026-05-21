@@ -16,7 +16,8 @@ import {
   getPiotroski, getAnalystData, getTAAnalysis,
   getEtfTicker, getWatchlistGroups, addItemToGroup, createWatchlistGroup,
 } from "../../api/client.js";
-import ReturnMatrix from "./ReturnMatrix.jsx";
+import ReturnMatrix  from "./ReturnMatrix.jsx";
+import NewsSection   from "../stock/NewsSection.jsx";
 
 /* ── Périodes ────────────────────────────────────────────────────────────────── */
 const PERIODS = [
@@ -708,6 +709,14 @@ export default function DetailDrawer({ asset, asset_type = "stock", onClose, ext
 
               <Section title="Analyse technique" sub="Source TradingView">
                 <TASection taData={taData} taLoading={taLoading} compact={false} />
+              </Section>
+
+              <Section title="Actualités" sub="yfinance · Google News FR/EN · Bloomberg">
+                <NewsSection
+                  ticker={resolveApiTicker(asset) || s.ticker}
+                  companyName={s.name}
+                  limit={30}
+                />
               </Section>
             </>
           )}
