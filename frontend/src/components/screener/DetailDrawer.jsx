@@ -8,6 +8,7 @@
  */
 import React, { useState, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
+import { useNavigate } from "react-router-dom";
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, ResponsiveContainer } from "recharts";
 import { X, Plus, Check, Star, AlertCircle, TrendingUp, TrendingDown } from "lucide-react";
 import {
@@ -451,6 +452,7 @@ function TASection({ taData, taLoading, compact = false }) {
 export default function DetailDrawer({ asset, asset_type = "stock", onClose, extraActions }) {
   const isEtf   = asset_type === "etf";
   const isStock = !isEtf;
+  const navigate = useNavigate();
 
   const [period,         setPeriod]     = useState(PERIODS[4]);
   const [history,        setHistory]    = useState([]);
@@ -616,6 +618,14 @@ export default function DetailDrawer({ asset, asset_type = "stock", onClose, ext
                 </button>
               )}
               <WatchlistButton ticker={s.ticker} name={s.name} />
+              {isStock && (
+                <button
+                  onClick={() => { onClose(); navigate(`/stock/${resolveApiTicker(asset) || s.ticker}`); }}
+                  style={{ padding: "6px 12px", borderRadius: 8, fontSize: 12, fontWeight: 600, border: `1px solid ${C.border}`, background: "transparent", color: C.textMuted, cursor: "pointer", whiteSpace: "nowrap" }}
+                >
+                  Page complète →
+                </button>
+              )}
               {extraActions}
               <button onClick={onClose} title="Fermer (Esc)"
                 style={{ padding: 8, borderRadius: 8, color: C.textMuted, background: "transparent", border: `1px solid ${C.border}`, cursor: "pointer", display: "inline-flex" }}>

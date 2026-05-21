@@ -20,3 +20,11 @@ export const getEtfTicker      = (ticker) => client.get(`/api/market/etf-ticker/
 export const getSectorPerformance = () => client.get('/api/market/sector-performance').then(r => r.data);
 export const getUpcomingEvents = (tickers) =>
   client.get('/api/market/events', { params: { tickers } }).then(r => r.data);
+
+export const getNews = (ticker, companyName = null, limit = 30) =>
+  client.get(`/api/market/news/${ticker}`, {
+    params: {
+      ...(companyName && { company_name: companyName }),
+      limit,
+    },
+  });

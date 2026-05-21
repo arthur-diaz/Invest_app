@@ -273,3 +273,19 @@ async def return_matrix(ticker: str):
 async def etf_ticker(ticker: str):
     resolved = fetcher.resolve_etf_ticker(ticker.upper())
     return {"yf_ticker": resolved}
+
+
+@router.get("/news/{ticker}")
+async def get_ticker_news(
+    ticker: str,
+    company_name: str | None = None,
+    limit: int = 30,
+):
+    from ..services.news import get_news
+    news = await get_news(ticker.upper(), company_name, limit)
+    return {
+        "ticker":       ticker.upper(),
+        "count":        len(news),
+        "direct_count": sum(1 for n in news if n["relevance"] == "direct"),
+        "news":         news,
+    }
