@@ -1,3 +1,5 @@
+import html
+import re
 import logging
 import asyncio
 import urllib.parse
@@ -25,6 +27,16 @@ NEGATIVE_WORDS = [
     "down", "low", "weak", "below", "crash", "plunge", "baisse",
     "perte", "chute", "recul", "avertissement", "risque", "crise",
 ]
+
+
+def _strip_html(text: str | None) -> str | None:
+    """Supprime les balises HTML et décode les entités (Google News envoie du HTML dans summary)."""
+    if not text:
+        return None
+    text = html.unescape(text)            # &lt; → <  &amp; → &  etc.
+    text = re.sub(r"<[^>]+>", " ", text)  # retire les balises <a>, <font>, etc.
+    text = re.sub(r"\s+", " ", text).strip()
+    return text or None
 
 
 def compute_sentiment(text: str) -> str:
@@ -105,10 +117,10 @@ async def _fetch_rss_feed(
         feed = feedparser.parse(content)
         items = []
         for entry in feed.entries[:30]:
-            title = entry.get("title", "").strip()
+            title = _strip_html(entry.get("title", "")) or ""
             items.append({
                 "title":        title,
-                "summary":      entry.get("summary") or entry.get("description"),
+                "summary":      _strip_html(entry.get("summary") or entry.get("description")),
                 "url":          entry.get("link", ""),
                 "source":       feed_config["source"],
                 "lang":         feed_config["lang"],
