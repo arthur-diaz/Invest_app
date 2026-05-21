@@ -401,11 +401,11 @@ export default function Macro() {
             )}
             {gs.cape_shiller != null && (
               <HeroKpi
-                label="CAPE Shiller (S&P 500)"
+                label="P/E S&P 500 (TTM)"
                 value={Number(gs.cape_shiller).toFixed(1)}
-                color={gs.cape_shiller > 30 ? C.red : gs.cape_shiller > 20 ? C.amber : C.green}
-                signal={gs.cape_shiller > 30 ? "neg" : gs.cape_shiller > 20 ? "neutral" : "pos"}
-                tooltip="CAPE > 30 = marché historiquement surévalué. Moyenne long terme : ~17."
+                color={gs.cape_shiller > 25 ? C.red : gs.cape_shiller > 18 ? C.amber : C.green}
+                signal={gs.cape_shiller > 25 ? "neg" : gs.cape_shiller > 18 ? "neutral" : "pos"}
+                tooltip="P/E trailing 12 mois du S&P 500 (via SPY). Historiquement : <15 = bon marché, 15-20 = neutre, >25 = cher."
               />
             )}
           </div>
@@ -430,11 +430,11 @@ export default function Macro() {
 
             {gs.cape_shiller != null && (
               <SignalCard
-                label="CAPE Shiller (S&P 500)"
+                label="P/E S&P 500 (TTM)"
                 value={Number(gs.cape_shiller).toFixed(1)}
-                signal={gs.cape_shiller > 30 ? "negative" : gs.cape_shiller > 20 ? "neutral" : "positive"}
-                desc={gs.cape_shiller > 30 ? "Marché cher (>30)" : gs.cape_shiller > 20 ? "Valorisation modérée" : "Marché abordable"}
-                tooltip="CAPE > 30 = marché historiquement surévalué. Moyenne long terme : ~17."
+                signal={gs.cape_shiller > 25 ? "negative" : gs.cape_shiller > 18 ? "neutral" : "positive"}
+                desc={gs.cape_shiller > 25 ? "Marché cher (>25x)" : gs.cape_shiller > 18 ? "Valorisation modérée" : "Marché abordable"}
+                tooltip="P/E trailing 12 mois du S&P 500 via SPY ETF. >25x = historiquement cher. Moyenne long terme : ~16."
               />
             )}
 

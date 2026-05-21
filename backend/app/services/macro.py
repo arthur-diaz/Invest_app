@@ -347,24 +347,58 @@ async def get_ecb_data() -> dict:
     return result
 
 
+# ── CAPE Shiller (fetch direct REST FRED, sans fredapi) ───────────────────────
+
+async def _fetch_sp500_pe() -> float | None:
+    """
+    Récupère le P/E trailing 12 mois du S&P 500 via SPY ETF (yfinance).
+    Différent du CAPE Shiller (10 ans) mais corrélé et toujours disponible.
+    Retourné dans global_signals["cape_shiller"] pour rétrocompatibilité frontend.
+    """
+    cache_key = cache.make_key("macro_sp500_pe")
+    cached = cache.get(cache_key)
+    if cached is not None:
+        return cached
+
+    def _sync():
+        info = yf.Ticker("SPY").info
+        pe = info.get("trailingPE") or info.get("forwardPE")
+        return round(float(pe), 1) if pe else None
+
+    try:
+        loop = asyncio.get_event_loop()
+        val  = await loop.run_in_executor(None, _sync)
+        if val:
+            cache.set(cache_key, val, 3600)  # 1h
+        return val
+    except Exception as e:
+        logger.warning(f"SP500 PE fetch error: {e}")
+        return None
+
+
 # ── Overview principal ────────────────────────────────────────────────────────
 
 async def get_macro_overview() -> dict:
     """Toutes les données en parallèle + signaux avancés agrégés."""
-    market, countries, ecb = await asyncio.gather(
+    market, countries, ecb, sp500_pe = await asyncio.gather(
         get_market_indicators(),
         get_countries_data(),
         get_ecb_data(),
+        _fetch_sp500_pe(),
         return_exceptions=True,
     )
 
-    m = market    if not isinstance(market,    Exception) else {}
-    c = countries if not isinstance(countries, Exception) else {}
+    m        = market    if not isinstance(market,    Exception) else {}
+    c        = countries if not isinstance(countries, Exception) else {}
+    sp500_pe = sp500_pe  if not isinstance(sp500_pe,  Exception) else None
 
     usa = c.get("USA", {})
+    # Valeur P/E : priorité SPY yfinance, fallback FRED cape_shiller
+    cape_value = sp500_pe if sp500_pe is not None else usa.get("cape_shiller_latest")
+
     global_signals = {
         "yield_curve":  m.get("yield_curve_spread"),
-        "cape_shiller": usa.get("cape_shiller_latest"),
+        "cape_shiller": cape_value,
         "hy_spread":    usa.get("credit_spread_hy_latest"),
         "ig_spread":    usa.get("credit_spread_ig_latest"),
         "ted_spread":   usa.get("ted_spread_latest"),
