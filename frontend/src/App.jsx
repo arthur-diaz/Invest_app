@@ -7,6 +7,7 @@ import Screener from "./pages/Screener.jsx";
 import Portfolio from "./pages/Portfolio.jsx";
 import Watchlist    from "./pages/Watchlist.jsx";
 import StockDetail  from "./pages/StockDetail.jsx";
+import Macro        from "./pages/Macro.jsx";
 import { useAppStore } from "./store/index.js";
 
 function MobileWarning() {
@@ -54,6 +55,7 @@ export default function App() {
             <div className="p-6">
               <Routes>
                 <Route path="/" element={<Dashboard />} />
+                <Route path="/macro" element={<Macro />} />
                 <Route path="/screener" element={<Screener />} />
                 <Route path="/portfolio" element={<Portfolio />} />
                 <Route path="/watchlist"       element={<Watchlist />} />

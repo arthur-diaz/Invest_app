@@ -6,7 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from .config import settings
 from .database import init_db
-from .routers import market, screener, pea
+from .routers import market, screener, pea, macro
 from .routers import portfolios as portfolios_module
 
 logging.basicConfig(
@@ -54,6 +54,7 @@ app.include_router(screener.router, prefix="/api")
 app.include_router(portfolios_module.portfolios_router, prefix="/api")
 app.include_router(portfolios_module.portfolio_router, prefix="/api")
 app.include_router(pea.router, prefix="/api")
+app.include_router(macro.router, prefix="/api")
 
 
 @app.get("/api/health")

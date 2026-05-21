@@ -1,13 +1,14 @@
 import React from "react";
 import { NavLink } from "react-router-dom";
-import { LayoutDashboard, Search, Briefcase, Star, ChevronLeft, ChevronRight, TrendingUp } from "lucide-react";
+import { LayoutDashboard, Search, Briefcase, Star, Globe, ChevronLeft, ChevronRight, TrendingUp } from "lucide-react";
 import { useAppStore } from "../../store/index.js";
 
 const links = [
-  { to: "/", label: "Dashboard", icon: LayoutDashboard },
-  { to: "/screener", label: "Screener", icon: Search },
-  { to: "/portfolio", label: "Portfolio", icon: Briefcase },
-  { to: "/watchlist", label: "Watchlists", icon: Star },
+  { to: "/",        label: "Dashboard",  icon: LayoutDashboard },
+  { to: "/macro",   label: "Macro",      icon: Globe },
+  { to: "/screener",label: "Screener",   icon: Search },
+  { to: "/portfolio",label: "Portfolio", icon: Briefcase },
+  { to: "/watchlist",label: "Watchlists",icon: Star },
 ];
 
 export default function Sidebar() {
