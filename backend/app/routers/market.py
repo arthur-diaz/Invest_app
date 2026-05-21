@@ -81,8 +81,9 @@ async def get_events(tickers: str):
         return []
 
     cache_key = _cache_key("events", ",".join(sorted(ticker_list)))
-    if cache_key in _cache:
-        return _cache[cache_key]
+    cached = _cache.get(cache_key)
+    if cached is not None:
+        return cached
 
     today_str = dt_cls.today().date().isoformat()
     events = []
@@ -169,7 +170,7 @@ async def get_events(tickers: str):
             pass
 
     events.sort(key=lambda x: x["date"])
-    _cache.set(cache_key, events, expire=21_600)  # cache 6h
+    _cache.set(cache_key, events, 21_600)  # cache 6h
     return events
 
 
@@ -208,8 +209,9 @@ def _pct_change(series: pd.Series) -> float | None:
 @router.get("/sector-performance")
 async def sector_performance():
     cache_key = _cache_key("sector_perf", "all")
-    if cache_key in _cache:
-        return _cache[cache_key]
+    cached = _cache.get(cache_key)
+    if cached is not None:
+        return cached
 
     tickers = list(_SECTOR_ETFS.values())
     result = {sector: {} for sector in _SECTOR_ETFS}
@@ -238,7 +240,7 @@ async def sector_performance():
     except Exception as e:
         pass  # retourne des vides
 
-    _cache.set(cache_key, result, expire=900)
+    _cache.set(cache_key, result, 900)
     return result
 
 

@@ -302,11 +302,12 @@ def compute_portfolio_history(transactions: list, period: str = "1y", portfolio_
     Résultat mis en cache 15 minutes ; invalidé par invalidate_portfolio_history_cache().
     """
     cache_key = _cache_key("pf_history", str(portfolio_id), period=period)
-    if cache_key in _cache:
-        return _cache[cache_key]
+    cached = _cache.get(cache_key)
+    if cached is not None:
+        return cached
 
     result = _compute_portfolio_history_inner(transactions, period)
-    _cache.set(cache_key, result, expire=900)
+    _cache.set(cache_key, result, 900)
     return result
 
 
