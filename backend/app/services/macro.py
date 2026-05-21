@@ -131,29 +131,43 @@ FRED_SERIES = {
 
 # ── Tickers yfinance ──────────────────────────────────────────────────────────
 MARKET_TICKERS = {
-    # Taux obligataires 10 ans
-    "bond_us_10y": {"ticker": "^TNX",          "label": "US 10Y",   "unit": "%"},
-    "bond_us_2y":  {"ticker": "^IRX",          "label": "US 2Y",    "unit": "%"},
-    "bond_de_10y": {"ticker": "^DE10YT=RR",    "label": "DE 10Y",   "unit": "%"},
-    "bond_fr_10y": {"ticker": "^TMBMKFR-10Y",  "label": "FR 10Y",   "unit": "%"},
-    "bond_uk_10y": {"ticker": "^TMBMKGB-10Y",  "label": "UK 10Y",   "unit": "%"},
-    "bond_jp_10y": {"ticker": "^JGBL",         "label": "JP 10Y",   "unit": "%"},
+    # Taux obligataires 10 ans (format =RR = données Refinitiv, compatible yfinance)
+    "bond_us_10y": {"ticker": "^TNX",       "label": "US 10Y",   "unit": "%"},
+    "bond_us_2y":  {"ticker": "^IRX",       "label": "US 3M",    "unit": "%"},
+    "bond_de_10y": {"ticker": "DE10YT=RR",  "label": "DE 10Y",   "unit": "%"},
+    "bond_fr_10y": {"ticker": "FR10YT=RR",  "label": "FR 10Y",   "unit": "%"},
+    "bond_uk_10y": {"ticker": "GB10YT=RR",  "label": "UK 10Y",   "unit": "%"},
+    "bond_jp_10y": {"ticker": "JP10YT=RR",  "label": "JP 10Y",   "unit": "%"},
+    "bond_it_10y": {"ticker": "IT10YT=RR",  "label": "IT 10Y",   "unit": "%"},
+    "bond_es_10y": {"ticker": "ES10YT=RR",  "label": "ES 10Y",   "unit": "%"},
     # Sentiment
-    "vix":         {"ticker": "^VIX",          "label": "VIX",      "unit": ""},
-    "dxy":         {"ticker": "DX-Y.NYB",      "label": "DXY",      "unit": ""},
+    "vix":         {"ticker": "^VIX",       "label": "VIX",      "unit": ""},
+    "dxy":         {"ticker": "DX-Y.NYB",   "label": "DXY",      "unit": ""},
     # Devises majeures
-    "eurusd":      {"ticker": "EURUSD=X",      "label": "EUR/USD",  "unit": ""},
-    "usdjpy":      {"ticker": "USDJPY=X",      "label": "USD/JPY",  "unit": ""},
-    "gbpusd":      {"ticker": "GBPUSD=X",      "label": "GBP/USD",  "unit": ""},
-    "usdcny":      {"ticker": "USDCNY=X",      "label": "USD/CNY",  "unit": ""},
-    "usdchf":      {"ticker": "USDCHF=X",      "label": "USD/CHF",  "unit": ""},
-    "usdcad":      {"ticker": "USDCAD=X",      "label": "USD/CAD",  "unit": ""},
+    "eurusd":      {"ticker": "EURUSD=X",   "label": "EUR/USD",  "unit": ""},
+    "usdjpy":      {"ticker": "USDJPY=X",   "label": "USD/JPY",  "unit": ""},
+    "gbpusd":      {"ticker": "GBPUSD=X",   "label": "GBP/USD",  "unit": ""},
+    "usdcny":      {"ticker": "USDCNY=X",   "label": "USD/CNY",  "unit": ""},
+    "usdchf":      {"ticker": "USDCHF=X",   "label": "USD/CHF",  "unit": ""},
+    "usdcad":      {"ticker": "USDCAD=X",   "label": "USD/CAD",  "unit": ""},
     # Matières premières
-    "oil_brent":   {"ticker": "BZ=F",          "label": "Brent",    "unit": "$"},
-    "oil_wti":     {"ticker": "CL=F",          "label": "WTI",      "unit": "$"},
-    "gold":        {"ticker": "GC=F",          "label": "Or",       "unit": "$"},
-    "gas":         {"ticker": "NG=F",          "label": "Gaz nat.", "unit": "$"},
-    "btc":         {"ticker": "BTC-USD",       "label": "Bitcoin",  "unit": "$"},
+    "oil_brent":   {"ticker": "BZ=F",       "label": "Brent",    "unit": "$"},
+    "oil_wti":     {"ticker": "CL=F",       "label": "WTI",      "unit": "$"},
+    "gold":        {"ticker": "GC=F",       "label": "Or",       "unit": "$"},
+    "silver":      {"ticker": "SI=F",       "label": "Argent",   "unit": "$"},
+    "copper":      {"ticker": "HG=F",       "label": "Cuivre",   "unit": "$"},
+    "gas":         {"ticker": "NG=F",       "label": "Gaz nat.", "unit": "$"},
+    "wheat":       {"ticker": "ZW=F",       "label": "Blé",      "unit": "$"},
+    "coffee":      {"ticker": "KC=F",       "label": "Café",     "unit": "$"},
+    # Crypto
+    "btc":         {"ticker": "BTC-USD",    "label": "Bitcoin",  "unit": "$"},
+    "eth":         {"ticker": "ETH-USD",    "label": "Ethereum", "unit": "$"},
+    "sol":         {"ticker": "SOL-USD",    "label": "Solana",   "unit": "$"},
+    "xrp":         {"ticker": "XRP-USD",    "label": "XRP",      "unit": "$"},
+    "bnb":         {"ticker": "BNB-USD",    "label": "BNB",      "unit": "$"},
+    "ada":         {"ticker": "ADA-USD",    "label": "Cardano",  "unit": "$"},
+    "doge":        {"ticker": "DOGE-USD",   "label": "Dogecoin", "unit": "$"},
+    "avax":        {"ticker": "AVAX-USD",   "label": "Avalanche","unit": "$"},
 }
 
 
@@ -246,7 +260,7 @@ async def get_countries_data() -> dict:
 
 async def get_market_indicators() -> dict:
     """VIX, DXY, devises, taux obligataires, matières premières. TTL : 30min"""
-    cache_key = cache.make_key("macro_market_v2")
+    cache_key = cache.make_key("macro_market_v3")
     cached = cache.get(cache_key)
     if cached:
         return cached
